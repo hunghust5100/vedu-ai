@@ -39,3 +39,12 @@ docker compose up -d --build
 ```bash
 .venv/bin/pytest -q tests
 ```
+
+## Tài liệu
+
+Xem chi tiết kiến trúc, thiết kế CSDL, đặc tả API và lộ trình phát triển trong thư mục [`docs/`](./docs/README.md):
+
+- [Kiến trúc hệ thống](./docs/architecture.md)
+- [Thiết kế CSDL (5 bảng)](./docs/database-design.md)
+- [Đặc tả API dự kiến](./docs/api-spec.md)
+- [Lộ trình triển khai](./docs/roadmap.md)

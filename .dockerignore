@@ -12,5 +12,6 @@ __pycache__/
 storage/*
 !storage/.gitkeep
 tests/
+docs/
 docker-compose.yml
 README.md
