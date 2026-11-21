@@ -1,0 +1,16 @@
+fastapi
+uvicorn[standard]
+pydantic-settings
+python-multipart
+jinja2
+
+sqlalchemy[asyncio]
+alembic
+psycopg[binary]
+
+redis
+httpx
+cryptography
+
+pytest
+pytest-asyncio
