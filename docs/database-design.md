@@ -5,13 +5,16 @@
 
 ---
 
-## 1. Sơ đồ quan hệ (ERD — 5 bảng)
+## 1. Sơ đồ quan hệ logic (5 bảng — Không dùng Foreign Key ở DB)
+
+> [!IMPORTANT]
+> Hệ thống **không dùng ràng buộc khóa ngoại (`FOREIGN KEY`)** ở tầng PostgreSQL. Các cột tham chiếu (`service_configs.provider_id`, `jobs.service_config_id`, `job_logs.job_id`) là cột `UUID` bình thường có **Index**, toàn bộ việc kiểm tra tồn tại và đối chiếu dữ liệu được thực hiện chủ động trong code ở tầng Service.
 
 ```mermaid
 erDiagram
-    providers ||--o{ service_configs : "used by"
-    service_configs ||--o{ jobs : "runs with"
-    jobs ||--o{ job_logs : "records steps & webhooks"
+    providers ||--o{ service_configs : "logical ref (provider_id)"
+    service_configs ||--o{ jobs : "logical ref (service_config_id)"
+    jobs ||--o{ job_logs : "logical ref (job_id)"
 
     providers {
         uuid id PK
@@ -19,6 +22,8 @@ erDiagram
         varchar provider_type
         varchar base_url
         text encrypted_api_key
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     service_configs {
@@ -26,11 +31,13 @@ erDiagram
         varchar service_code
         varchar code
         varchar pipeline_type
-        uuid provider_id FK
+        uuid provider_id
         varchar model
         varchar default_thinking
         boolean is_default
         jsonb config
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     webhooks {
@@ -40,13 +47,15 @@ erDiagram
         text encrypted_secret
         jsonb events
         boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     jobs {
         uuid id PK
         varchar external_id
         varchar service_code
-        uuid service_config_id FK
+        uuid service_config_id
         varchar model
         varchar status
         jsonb input
@@ -56,11 +65,12 @@ erDiagram
         numeric credits
         numeric cost_usd
         varchar webhook_status
+        timestamptz created_at
     }
 
     job_logs {
         bigserial id PK
-        uuid job_id FK
+        uuid job_id
         varchar step
         varchar status
         int attempt
@@ -68,6 +78,7 @@ erDiagram
         int tokens_out
         numeric cost_usd
         jsonb detail
+        timestamptz created_at
     }
 ```
 
@@ -89,6 +100,7 @@ Một lần khai báo provider & API key có thể dùng đồng thời cho cả
 | `key_hint` | `VARCHAR(24)` | NOT NULL | Chuỗi mask hiển thị trên UI, VD: `AIza...9f3K` |
 | `extra_config` | `JSONB` | DEFAULT `{}` | Custom headers, timeout, organization... |
 | `is_active` | `BOOLEAN` | DEFAULT `true` | |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL | |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL | |
 
 ---
@@ -103,12 +115,13 @@ Mỗi dịch vụ (`ocr`, `solve`, `grading`...) có thể có **1 hoặc nhiề
 | `code` | `VARCHAR(64)` | NOT NULL | Mã preset trong dịch vụ: `default`, `llm`, `llama_extract`, `llama_parse`, `deep`... |
 | `name` | `VARCHAR(120)` | NOT NULL | Tên hiển thị trên Web UI |
 | `pipeline_type` | `VARCHAR(32)` | NOT NULL | Loại luồng xử lý của service đó (VD `ocr`: `llm` \| `llama_parse` \| `llama_extract`; `solve`: `llm` \| `multi_step`) |
-| `provider_id` | `UUID` | FK → `providers.id` | Provider chính (Gemini / OpenAI-compatible / LlamaCloud) |
+| `provider_id` | `UUID` | NOT NULL, INDEX | Tham chiếu logic tới `providers.id` (không FK — tự đối chiếu trong code service) |
 | `model` | `VARCHAR(128)` | NOT NULL | Tên model thực (`gemini-3.5-flash-lite`, `gpt-4.1-mini`...) hoặc tier (`cost_effective`, `agentic`) |
 | `default_thinking` | `VARCHAR(32)` | NULL | Mức thinking mặc định: `minimal` / `low` / `medium` / `high` / `"0"` / `"1024"` / `null` |
 | `is_default` | `BOOLEAN` | DEFAULT `false` | Cấu hình mặc định khi Backend chỉ gọi theo `service_code` |
 | `config` | `JSONB` | DEFAULT `{}` | Tham số đặc thù từng dịch vụ + đơn giá + prompt/schema (xem mẫu bên dưới) |
 | `is_active` | `BOOLEAN` | DEFAULT `true` | |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL | |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL | |
 
 *Constraints & Indexes:*
@@ -172,6 +185,7 @@ Hỗ trợ 1 webhook chung cho cả hệ thống hoặc cấu hình URL riêng t
 | `encrypted_secret` | `TEXT` | NULL | Secret mã hóa ký HMAC (`X-Webhook-Signature`) |
 | `events` | `JSONB` | DEFAULT `["job.completed","job.failed"]` | Sự kiện gửi đi |
 | `is_active` | `BOOLEAN` | DEFAULT `true` | |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL | |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL | |
 
 ---
@@ -184,7 +198,7 @@ Dùng chung cho cả job chạy **bất đồng bộ** (Redis + Webhook, VD: `oc
 | `id` | `UUID` | PK | Job ID |
 | `external_id` | `VARCHAR(128)` | NULL, INDEX | ID tham chiếu phía Backend (VD `exam_123`, `question_456`) |
 | `service_code` | `VARCHAR(64)` | NOT NULL | `ocr`, `solve`, `grading`... |
-| `service_config_id` | `UUID` | FK → `service_configs.id` (SET NULL), NULL | Cấu hình đã sử dụng |
+| `service_config_id` | `UUID` | NULL, INDEX | Tham chiếu logic tới `service_configs.id` (không FK) |
 | `pipeline_type` | `VARCHAR(32)` | NOT NULL | `llm`, `llama_parse`, `llama_extract`, `multi_step`... |
 | `model` | `VARCHAR(128)` | NULL | Tên model/tier thực tế đã chạy |
 | `status` | `VARCHAR(24)` | NOT NULL | `queued` \| `running` \| `succeeded` \| `failed` |
@@ -212,7 +226,7 @@ Dùng chung cho cả job chạy **bất đồng bộ** (Redis + Webhook, VD: `oc
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `id` | `BIGSERIAL` | PK | |
-| `job_id` | `UUID` | FK → `jobs.id` (CASCADE), INDEX | |
+| `job_id` | `UUID` | NOT NULL, INDEX | Tham chiếu logic tới `jobs.id` (không FK) |
 | `step` | `VARCHAR(48)` | NOT NULL | Tên bước: `llm_call`, `llama_parse`, `llama_extract`, `solve_step`, `verify_step`, `webhook`, `error` |
 | `status` | `VARCHAR(24)` | NOT NULL | `ok` \| `failed` \| `retrying` |
 | `attempt` | `INT` | DEFAULT `1` | Lần thử thứ mấy |

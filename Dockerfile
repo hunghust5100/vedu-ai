@@ -11,7 +11,9 @@ COPY requirements.txt .
 RUN pip install --upgrade pip \
     && pip install -r requirements.txt
 
-# Copy source code và tài nguyên nghiệp vụ (prompts, schemas)
+# Copy source code, tài nguyên nghiệp vụ và cấu hình Alembic migration
+COPY alembic.ini .
+COPY alembic ./alembic
 COPY app ./app
 COPY assets ./assets
 

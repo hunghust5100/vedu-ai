@@ -5,8 +5,8 @@
 | Bước | Nội dung chính | Trạng thái |
 |---|---|---|
 | **Bước 1** | Khởi tạo cấu trúc FastAPI, `.venv`, Docker Compose (PostgreSQL 16 + Redis 7 + API), `core/`, `SERVICE_REGISTRY`, `/health`, `pytest` | Hoàn thành |
-| **Bước 2** | Dựng 5 bảng ORM (`providers`, `service_configs`, `webhooks`, `jobs`, `job_logs`) + Alembic migration + tích hợp mã hóa API key | Tiếp theo |
-| **Bước 3** | API quản trị cấu hình (Providers, Service Configs, `PATCH /services/{service_code}/model`, Webhooks, Jobs/Logs) + Admin Web UI (Jinja2) | Chờ triển khai |
+| **Bước 2** | Dựng 5 bảng ORM (`providers`, `service_configs`, `webhooks`, `jobs`, `job_logs`, không FK) + Alembic migration + seed dữ liệu mẫu + tích hợp mã hóa API key | Hoàn thành |
+| **Bước 3** | API quản trị cấu hình (Providers, Service Configs, `PATCH /services/{service_code}/model`, Webhooks, Jobs/Logs) + Admin Web UI (Jinja2) | Tiếp theo |
 | **Bước 4** | Redis Queue + Worker chạy bất đồng bộ + Webhook Dispatcher (ký HMAC-SHA256 + retry) | Chờ triển khai |
 | **Bước 5** | Triển khai OCR Service (Providers: Gemini, OpenAI-compatible, LlamaCloud + các pipeline `llm` / `llama_extract` / `llama_parse` + tính token/chi phí tự động) | Chờ triển khai |
 
