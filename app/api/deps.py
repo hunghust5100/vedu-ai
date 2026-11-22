@@ -1,0 +1,88 @@
+"""Các FastAPI dependencies dùng chung cho tầng Controller."""
+
+from __future__ import annotations
+
+import hmac
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.redis import get_redis
+from app.services.interfaces import (
+    IJobService,
+    IProviderService,
+    IServiceConfigService,
+    IWebhookService,
+)
+from app.services.job_service import JobService
+from app.services.provider_service import ProviderService
+from app.services.service_config_service import ServiceConfigService
+from app.services.webhook_service import WebhookService
+from app.workers.queue import RedisQueueClient
+
+_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def require_admin_api_key(
+    x_api_key: str | None = Depends(_api_key_header),
+    bearer: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+) -> str:
+    """Xác thực ADMIN_API_KEY qua header X-API-Key hoặc Authorization: Bearer."""
+    expected = settings.admin_api_key.strip()
+    if not expected:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="ADMIN_API_KEY chưa được cấu hình",
+        )
+
+    token = ""
+    if x_api_key is not None:
+        token = x_api_key.strip()
+    elif bearer is not None:
+        token = bearer.credentials.strip()
+
+    if not token or not hmac.compare_digest(token, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API key",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return token
+
+
+def get_queue_client() -> RedisQueueClient:
+    """Dependency cung cấp RedisQueueClient."""
+    return RedisQueueClient(get_redis())
+
+
+def get_provider_service(
+    session: AsyncSession = Depends(get_db),
+) -> IProviderService:
+    """Dependency cung cấp ProviderService gắn với AsyncSession hiện tại."""
+    return ProviderService(session)
+
+
+def get_service_config_service(
+    session: AsyncSession = Depends(get_db),
+) -> IServiceConfigService:
+    """Dependency cung cấp ServiceConfigService gắn với AsyncSession hiện tại."""
+    return ServiceConfigService(session)
+
+
+def get_webhook_service(
+    session: AsyncSession = Depends(get_db),
+) -> IWebhookService:
+    """Dependency cung cấp WebhookService gắn với AsyncSession hiện tại."""
+    return WebhookService(session)
+
+
+def get_job_service(
+    session: AsyncSession = Depends(get_db),
+    queue_client: RedisQueueClient = Depends(get_queue_client),
+) -> IJobService:
+    """Dependency cung cấp JobService gắn với AsyncSession và RedisQueueClient."""
+    return JobService(session, queue_client=queue_client)

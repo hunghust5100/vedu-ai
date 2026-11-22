@@ -1,0 +1,361 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "exam.schema.json",
+  "title": "Exam",
+  "description": "Một đề thi sau OCR: thông tin đề → các phần → (giới thiệu phần, danh sách mục gồm câu hỏi lẻ và nhóm câu hỏi) → hướng dẫn cuối đề. Mọi chỗ có nội dung 'giàu' (chữ, công thức, hình, âm thanh, bảng) đều dùng Content = mảng block.",
+  "type": "object",
+  "required": ["schemaVersion", "meta", "sections"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "meta": { "$ref": "#/$defs/Meta" },
+    "sections": { "type": "array", "items": { "$ref": "#/$defs/Section" } },
+    "closing": {
+      "description": "Hướng dẫn / ghi chú cuối đề (VD: 'Thí sinh không được sử dụng tài liệu', 'Hết', hướng dẫn chấm chung).",
+      "$ref": "#/$defs/Content"
+    }
+  },
+
+  "$defs": {
+    "Meta": {
+      "type": "object",
+      "required": ["title"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "description": "Tên đề, VD: 'ĐỀ THI THỬ TỐT NGHIỆP THPT 2025'." },
+        "subject": { "type": "string", "description": "Môn học." },
+        "grade": { "type": "string", "description": "Lớp / cấp, VD: '12'." },
+        "examType": { "type": "string", "description": "Loại đề: giữa kỳ, cuối kỳ, thi thử, tuyển sinh..." },
+        "examCode": { "type": ["string", "null"], "description": "Mã đề." },
+        "schoolYear": { "type": ["string", "null"], "description": "Năm học / năm thi." },
+        "organization": { "type": ["string", "null"], "description": "Trường / sở / đơn vị ra đề." },
+        "language": { "type": "string", "default": "vi", "description": "Mã ngôn ngữ chính (ISO 639-1)." },
+        "durationMinutes": { "type": ["number", "null"], "minimum": 0 },
+        "totalPoints": { "type": ["number", "null"], "minimum": 0 },
+        "totalQuestions": { "type": ["integer", "null"], "minimum": 0 },
+        "instructions": {
+          "description": "Phần thông tin/hướng dẫn ở đầu đề (thời gian, lưu ý thí sinh, cách ghi phiếu...).",
+          "$ref": "#/$defs/Content"
+        },
+        "sourcePages": { "type": "integer", "minimum": 1, "description": "Tổng số trang của file nguồn." },
+        "hasAnswers": { "type": "boolean", "description": "File có in đáp án hay không (để phân biệt 'không có' với 'OCR bỏ sót')." },
+        "hasSolutions": { "type": "boolean", "description": "File có in lời giải chi tiết hay không." }
+      }
+    },
+
+    "Section": {
+      "type": "object",
+      "required": ["id", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "label": { "type": ["string", "null"], "description": "Nhãn in trên đề, VD: 'PHẦN I', 'Part A'." },
+        "title": { "type": ["string", "null"], "description": "Tiêu đề phần, VD: 'Câu trắc nghiệm nhiều phương án lựa chọn'." },
+        "introduction": {
+          "description": "Giới thiệu / yêu cầu chung của phần: chữ, công thức, hình, âm thanh...",
+          "$ref": "#/$defs/Content"
+        },
+        "points": { "type": ["number", "null"], "minimum": 0, "description": "Tổng điểm của phần." },
+        "items": {
+          "type": "array",
+          "description": "Các mục của phần theo thứ tự trên đề: câu hỏi lẻ (Question) hoặc nhóm câu hỏi (QuestionGroup) xen kẽ nhau.",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/Question" },
+              { "$ref": "#/$defs/QuestionGroup" }
+            ]
+          }
+        },
+        "source": { "$ref": "#/$defs/Source" }
+      }
+    },
+
+    "QuestionGroup": {
+      "description": "Nhóm câu hỏi dùng chung ngữ liệu/yêu cầu (VD: 'Đọc đoạn văn và trả lời câu 5–8', 'Dùng đồ thị cho câu 9–10'). Một nhóm có nhiều câu hỏi; không lồng nhóm trong nhóm.",
+      "type": "object",
+      "required": ["type", "id", "questions"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "group" },
+        "id": { "$ref": "#/$defs/Id" },
+        "label": { "type": ["string", "null"], "description": "Nhãn in trên đề, VD: 'Questions 5–8'." },
+        "title": { "type": ["string", "null"] },
+        "introduction": {
+          "description": "Ngữ liệu / yêu cầu chung của nhóm: bài đọc, đoạn nghe, hình, bảng số liệu...",
+          "$ref": "#/$defs/Content"
+        },
+        "points": { "type": ["number", "null"], "minimum": 0, "description": "Tổng điểm của nhóm." },
+        "questions": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Question" } },
+        "source": { "$ref": "#/$defs/Source" }
+      }
+    },
+
+    "Question": {
+      "description": "Câu hỏi. Trường chung ở QuestionBase; trường riêng theo `type` (phân biệt bằng oneOf).",
+      "oneOf": [
+        { "$ref": "#/$defs/SingleChoice" },
+        { "$ref": "#/$defs/MultipleChoice" },
+        { "$ref": "#/$defs/TrueFalse" },
+        { "$ref": "#/$defs/ShortAnswer" },
+        { "$ref": "#/$defs/Essay" }
+      ]
+    },
+
+    "QuestionBase": {
+      "type": "object",
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "number": { "type": ["string", "null"], "description": "Số hiệu câu như in trên đề, VD: '1', '12'. Không kèm chữ 'Câu'." },
+        "type": { "enum": ["single_choice", "multiple_choice", "true_false", "short_answer", "essay"] },
+        "points": { "type": ["number", "null"], "minimum": 0 },
+        "content": { "description": "Đề bài (stem): chữ, công thức, hình, âm thanh, bảng.", "$ref": "#/$defs/Content" },
+        "solution": { "description": "Lời giải / hướng dẫn giải chi tiết (có thể kèm hình, công thức).", "$ref": "#/$defs/Content" },
+        "tags": { "type": "array", "items": { "type": "string" }, "description": "Chủ đề, mức độ (nhận biết/thông hiểu/vận dụng)... nếu đề có ghi." },
+        "source": { "$ref": "#/$defs/Source" },
+        "flags": { "$ref": "#/$defs/Flags" }
+      }
+    },
+
+    "SingleChoice": {
+      "allOf": [ { "$ref": "#/$defs/QuestionBase" } ],
+      "required": ["options"],
+      "properties": {
+        "type": { "const": "single_choice" },
+        "options": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/Option" } },
+        "answer": {
+          "description": "null = file không in đáp án.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "required": ["key"], "additionalProperties": false,
+              "properties": { "key": { "type": "string" } }
+            }
+          ]
+        }
+      },
+      "unevaluatedProperties": false
+    },
+
+    "MultipleChoice": {
+      "allOf": [ { "$ref": "#/$defs/QuestionBase" } ],
+      "required": ["options"],
+      "properties": {
+        "type": { "const": "multiple_choice" },
+        "options": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/Option" } },
+        "answer": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "required": ["keys"], "additionalProperties": false,
+              "properties": {
+                "keys": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } }
+              }
+            }
+          ]
+        }
+      },
+      "unevaluatedProperties": false
+    },
+
+    "TrueFalse": {
+      "description": "Câu có nhiều ý (a, b, c, d); mỗi ý được chấm Đúng hoặc Sai riêng.",
+      "allOf": [ { "$ref": "#/$defs/QuestionBase" } ],
+      "required": ["statements"],
+      "properties": {
+        "type": { "const": "true_false" },
+        "statements": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Option" } },
+        "answer": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "required": ["values"], "additionalProperties": false,
+              "properties": {
+                "values": {
+                  "type": "object",
+                  "description": "key của ý → true (Đúng) / false (Sai). Ý chưa biết thì bỏ khỏi object.",
+                  "additionalProperties": { "type": "boolean" }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "unevaluatedProperties": false
+    },
+
+    "ShortAnswer": {
+      "description": "Trả lời ngắn: đáp số là số hoặc chuỗi ngắn.",
+      "allOf": [ { "$ref": "#/$defs/QuestionBase" } ],
+      "properties": {
+        "type": { "const": "short_answer" },
+        "answer": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "required": ["value"], "additionalProperties": false,
+              "properties": {
+                "value": { "type": ["string", "number"], "description": "Đáp số chính." },
+                "acceptable": { "type": "array", "items": { "type": ["string", "number"] }, "description": "Các dạng đáp số được chấp nhận (0,5 / 1/2)." },
+                "unit": { "type": ["string", "null"] }
+              }
+            }
+          ]
+        }
+      },
+      "unevaluatedProperties": false
+    },
+
+    "Essay": {
+      "description": "Tự luận. Có thể chia ý a), b), c) qua parts; biểu điểm qua rubric.",
+      "allOf": [ { "$ref": "#/$defs/QuestionBase" } ],
+      "properties": {
+        "type": { "const": "essay" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/EssayPart" } },
+        "answer": {
+          "description": "Đáp án mẫu / đáp số cuối (nếu có). Nội dung giàu.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "required": ["content"], "additionalProperties": false,
+              "properties": { "content": { "$ref": "#/$defs/Content" } }
+            }
+          ]
+        },
+        "rubric": {
+          "type": "array",
+          "description": "Biểu điểm / hướng dẫn chấm.",
+          "items": {
+            "type": "object", "required": ["criterion"], "additionalProperties": false,
+            "properties": {
+              "criterion": { "$ref": "#/$defs/Content" },
+              "points": { "type": ["number", "null"], "minimum": 0 }
+            }
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+
+    "EssayPart": {
+      "type": "object",
+      "required": ["label", "content"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string", "description": "'a', 'b', '1'..." },
+        "content": { "$ref": "#/$defs/Content" },
+        "points": { "type": ["number", "null"], "minimum": 0 },
+        "answer": { "$ref": "#/$defs/Content" },
+        "solution": { "$ref": "#/$defs/Content" },
+        "source": { "$ref": "#/$defs/Source" }
+      }
+    },
+
+    "Option": {
+      "description": "Phương án (A/B/C/D) hoặc ý đúng-sai (a/b/c/d).",
+      "type": "object",
+      "required": ["key", "content"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "description": "Nhãn: 'A', 'B', 'a', 'b'..." },
+        "content": { "$ref": "#/$defs/Content" }
+      }
+    },
+
+    "Content": {
+      "description": "Nội dung giàu = mảng block theo thứ tự đọc.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/TextBlock" },
+          { "$ref": "#/$defs/MathBlock" },
+          { "$ref": "#/$defs/ImageBlock" },
+          { "$ref": "#/$defs/AudioBlock" },
+          { "$ref": "#/$defs/TableBlock" }
+        ]
+      }
+    },
+
+    "TextBlock": {
+      "type": "object", "required": ["type", "text"], "additionalProperties": false,
+      "properties": {
+        "type": { "const": "text" },
+        "text": { "type": "string", "description": "Markdown nhẹ (in đậm, xuống dòng, danh sách). Công thức trong dòng viết LaTeX giữa $...$ theo schema/formula-conventions.md; không dùng ký tự Unicode (₂ ³ ° → ×...) thay công thức." }
+      }
+    },
+    "MathBlock": {
+      "type": "object", "required": ["type", "latex"], "additionalProperties": false,
+      "properties": {
+        "type": { "const": "math" },
+        "latex": { "type": "string", "description": "Công thức đứng riêng một dòng (display), KHÔNG kèm $ bao ngoài. Chỉ dùng lệnh KaTeX hỗ trợ." }
+      }
+    },
+    "ImageBlock": {
+      "type": "object", "required": ["type", "src"], "additionalProperties": false,
+      "properties": {
+        "type": { "const": "image" },
+        "src": { "type": "string", "description": "Đường dẫn/ID ảnh đã cắt, tương đối so với thư mục kết quả." },
+        "alt": { "type": ["string", "null"], "description": "Mô tả ngắn (hình gì)." },
+        "caption": { "type": ["string", "null"], "description": "Chú thích in trên đề (Hình 1...)." },
+        "kind": { "enum": ["figure", "graph", "diagram", "photo", "table_image", "other"] },
+        "source": { "$ref": "#/$defs/Source" }
+      }
+    },
+    "AudioBlock": {
+      "type": "object", "required": ["type"], "additionalProperties": false,
+      "properties": {
+        "type": { "const": "audio" },
+        "src": { "type": ["string", "null"], "description": "File âm thanh nếu có; null khi đề chỉ ghi 'nghe file audio'." },
+        "transcript": { "type": ["string", "null"], "description": "Lời thoại in trên đề (nếu có)." },
+        "label": { "type": ["string", "null"], "description": "VD: 'Track 3'." }
+      }
+    },
+    "TableBlock": {
+      "type": "object", "required": ["type", "rows"], "additionalProperties": false,
+      "properties": {
+        "type": { "const": "table" },
+        "caption": { "type": ["string", "null"] },
+        "header": { "type": "boolean", "default": false, "description": "Hàng đầu là tiêu đề." },
+        "rows": {
+          "type": "array",
+          "description": "Mỗi ô là Content (chữ + công thức). Ô gộp: dùng colSpan/rowSpan.",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["content"], "additionalProperties": false,
+              "properties": {
+                "content": { "$ref": "#/$defs/Content" },
+                "colSpan": { "type": "integer", "minimum": 1 },
+                "rowSpan": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "Source": {
+      "description": "Truy vết về trang nguồn để đối chiếu và chấm OCR.",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "pages": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+        "bbox": {
+          "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 1 },
+          "description": "[x0, y0, x1, y1] chuẩn hóa 0–1 theo trang đầu trong `pages`."
+        }
+      }
+    },
+
+    "Flags": {
+      "description": "Cảnh báo do OCR/hậu kiểm gắn lên câu để người dùng soát lại.",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "needsReview": { "type": "boolean" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+      }
+    },
+
+    "Id": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "description": "ID ổn định trong đề, dùng để tham chiếu." }
+  }
+}

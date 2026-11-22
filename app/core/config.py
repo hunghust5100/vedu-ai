@@ -26,5 +26,22 @@ class Settings(BaseSettings):
     admin_api_key: str = ""
     storage_dir: Path = BASE_DIR / "storage"
 
+    # Cấu hình Worker & Redis Queue
+    worker_services: str = ""
+    worker_concurrency: int = 4
+    worker_poll_timeout_seconds: int = 5
+    worker_stale_job_timeout_seconds: int = 1800
+
+    # Cấu hình Webhook Dispatcher & Retry Queue
+    webhook_concurrency: int = 4
+    webhook_timeout_seconds: float = 10.0
+    webhook_max_retries: int = 3
+    webhook_retry_base_delay_seconds: float = 2.0
+    webhook_retry_poll_interval_seconds: float = 1.0
+
+    @property
+    def worker_service_list(self) -> list[str]:
+        return [item.strip() for item in self.worker_services.split(",") if item.strip()]
+
 
 settings = Settings()

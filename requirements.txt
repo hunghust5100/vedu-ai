@@ -12,5 +12,10 @@ redis
 httpx
 cryptography
 
+pymupdf
+pillow
+jsonschema
+llama-cloud
+
 pytest
 pytest-asyncio

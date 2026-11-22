@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import update
+from sqlalchemy import or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.service_config import ServiceConfig
@@ -59,8 +59,13 @@ class ServiceConfigRepository(BaseRepository[ServiceConfig]):
         )
 
     async def exists_for_provider(self, provider_id: uuid.UUID) -> bool:
-        """Kiểm tra có cấu hình nào đang trỏ tới provider_id (thay thế FK RESTRICT)."""
-        return await self.exists(ServiceConfig.provider_id == provider_id)
+        """Kiểm tra có cấu hình nào đang trỏ tới provider_id (kể cả config.parse_provider_id)."""
+        return await self.exists(
+            or_(
+                ServiceConfig.provider_id == provider_id,
+                ServiceConfig.config["parse_provider_id"].astext == str(provider_id),
+            )
+        )
 
     async def clear_default(
         self,

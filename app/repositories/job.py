@@ -94,11 +94,57 @@ class JobRepository(BaseRepository[Job]):
             return None
         return await self.update_fields(job, status=JobStatus.RUNNING.value)
 
+    async def claim_queued_job(self, job_id: uuid.UUID) -> Job | None:
+        """Nhận xử lý job nguyên tử (chỉ chuyển sang running nếu đang queued)."""
+        stmt = (
+            update(Job)
+            .where(
+                Job.id == job_id,
+                Job.status == JobStatus.QUEUED.value,
+            )
+            .values(status=JobStatus.RUNNING.value)
+            .returning(Job)
+        )
+        claimed = await self.session.scalar(stmt)
+        if claimed is not None:
+            await self.session.flush()
+        return claimed
+
+    async def update_webhook_status(
+        self,
+        job_id: uuid.UUID,
+        webhook_status: str | None,
+    ) -> bool:
+        """Cập nhật trạng thái gửi webhook của job."""
+        stmt = (
+            update(Job)
+            .where(Job.id == job_id)
+            .values(webhook_status=webhook_status)
+        )
+        result = await self.session.execute(stmt)
+        await self.session.flush()
+        return (result.rowcount or 0) > 0
+
+    async def list_stale_running_jobs(
+        self,
+        older_than: datetime,
+        *,
+        limit: int = 100,
+    ) -> list[Job]:
+        """Tìm các job đang ở trạng thái running quá lâu để phục hồi/đánh dấu lỗi."""
+        return await self.list(
+            Job.status == JobStatus.RUNNING.value,
+            Job.created_at < older_than,
+            order_by=[Job.created_at.asc()],
+            limit=limit,
+        )
+
     async def mark_succeeded(
         self,
         job_id: uuid.UUID,
         *,
         output: dict[str, Any],
+        model: str | None = None,
         input_tokens: int = 0,
         output_tokens: int = 0,
         cached_tokens: int = 0,
@@ -112,21 +158,23 @@ class JobRepository(BaseRepository[Job]):
         job = await self.get_by_id(job_id)
         if job is None:
             return None
-        return await self.update_fields(
-            job,
-            status=JobStatus.SUCCEEDED.value,
-            output=output,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cached_tokens=cached_tokens,
-            credits=credits,
-            cost_usd=cost_usd,
-            usage_meta=usage_meta if usage_meta is not None else {},
-            duration_ms=duration_ms,
-            error=None,
-            webhook_status=webhook_status,
-            finished_at=datetime.now(timezone.utc),
-        )
+        fields: dict[str, Any] = {
+            "status": JobStatus.SUCCEEDED.value,
+            "output": output,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "cached_tokens": cached_tokens,
+            "credits": credits,
+            "cost_usd": cost_usd,
+            "usage_meta": usage_meta if usage_meta is not None else {},
+            "duration_ms": duration_ms,
+            "error": None,
+            "webhook_status": webhook_status,
+            "finished_at": datetime.now(timezone.utc),
+        }
+        if model is not None:
+            fields["model"] = model
+        return await self.update_fields(job, **fields)
 
     async def mark_failed(
         self,

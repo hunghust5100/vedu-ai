@@ -1,0 +1,806 @@
+{
+  "title": "Exam",
+  "description": "Một đề thi: thông tin đề → các phần → (lời dẫn phần, danh sách câu hỏi lẻ và nhóm câu hỏi dùng chung ngữ liệu) → phần cuối đề (HẾT, lời dặn).",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "meta",
+    "sections",
+    "closing"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "enum": [
+        "1.0"
+      ],
+      "type": "string"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    },
+    "sections": {
+      "type": "array",
+      "description": "Các phần lớn của đề (PHẦN I, PHẦN II, PHẦN III...) xuyên suốt TẤT CẢ các trang cho tới hết đề. Nếu nửa sau file có phần Đáp án / Hướng dẫn giải lặp lại PHẦN I, II, III thì GỘP answer và solution vào đúng câu của các section ban đầu, KHÔNG tạo section lặp lại (p4, p5, p6). Không tách mỗi trang thành section riêng, không để items rỗng [].",
+      "items": {
+        "$ref": "#/$defs/Section"
+      }
+    },
+    "closing": {
+      "anyOf": [
+        {
+          "description": "Hướng dẫn / ghi chú cuối đề (VD: 'Thí sinh không được sử dụng tài liệu', 'Hết', hướng dẫn chấm chung).",
+          "$ref": "#/$defs/Content"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "Meta": {
+      "type": "object",
+      "required": [
+        "title",
+        "subject",
+        "grade",
+        "examType",
+        "examCode",
+        "schoolYear",
+        "organization",
+        "language",
+        "durationMinutes",
+        "totalPoints",
+        "totalQuestions",
+        "instructions",
+        "sourcePages",
+        "hasAnswers",
+        "hasSolutions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Tên đề, VD: 'ĐỀ THI THỬ TỐT NGHIỆP THPT 2025'."
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Môn học."
+        },
+        "grade": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Lớp / cấp, VD: '12'."
+        },
+        "examType": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Loại đề: giữa kỳ, cuối kỳ, thi thử, tuyển sinh..."
+        },
+        "examCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Mã đề."
+        },
+        "schoolYear": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Năm học / năm thi."
+        },
+        "organization": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Trường / sở / đơn vị ra đề."
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Mã ngôn ngữ chính (ISO 639-1)."
+        },
+        "durationMinutes": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "totalPoints": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "totalQuestions": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "description": "Phần thông tin/hướng dẫn ở đầu đề (thời gian, lưu ý thí sinh, cách ghi phiếu...).",
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourcePages": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Tổng số trang của file nguồn."
+        },
+        "hasAnswers": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "File có in đáp án hay không (để phân biệt 'không có' với 'OCR bỏ sót')."
+        },
+        "hasSolutions": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "File có in lời giải chi tiết hay không."
+        }
+      }
+    },
+    "Section": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "title",
+        "introduction",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Nhãn in trên đề, VD: 'PHẦN I', 'Part A'."
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Tiêu đề phần, VD: 'Câu trắc nghiệm nhiều phương án lựa chọn'."
+        },
+        "introduction": {
+          "anyOf": [
+            {
+              "description": "Giới thiệu / yêu cầu chung của phần: chữ, công thức, hình, âm thanh...",
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "description": "Các mục của phần theo thứ tự trên đề: câu hỏi lẻ (Question) hoặc nhóm câu hỏi (QuestionGroup) xen kẽ nhau.",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Question"
+              },
+              {
+                "$ref": "#/$defs/QuestionGroup"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "QuestionGroup": {
+      "description": "Nhóm câu hỏi dùng chung ngữ liệu/yêu cầu cho TỪ 2 CÂU TRỞ LÊN (VD: 'Đọc đoạn văn và trả lời câu 5–8'). Không dùng cho 1 câu lẻ; không lồng nhóm trong nhóm; TUYỆT ĐỐI KHÔNG thêm trường `answer` vào QuestionGroup (answer chỉ nằm trong từng câu của questions).",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "label",
+        "title",
+        "introduction",
+        "questions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "group"
+          ],
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Nhãn in trên đề, VD: 'Questions 5–8'."
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "introduction": {
+          "anyOf": [
+            {
+              "description": "Ngữ liệu / yêu cầu chung của nhóm: bài đọc, đoạn nghe, hình, bảng số liệu...",
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Question"
+          }
+        }
+      }
+    },
+    "Question": {
+      "description": "Câu hỏi. Trường chung ở QuestionBase; trường riêng theo `type` (phân biệt bằng oneOf).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SingleChoice"
+        },
+        {
+          "$ref": "#/$defs/MultipleChoice"
+        },
+        {
+          "$ref": "#/$defs/TrueFalse"
+        },
+        {
+          "$ref": "#/$defs/ShortAnswer"
+        },
+        {
+          "$ref": "#/$defs/Essay"
+        }
+      ]
+    },
+    "SingleChoice": {
+      "required": [
+        "id",
+        "number",
+        "type",
+        "content",
+        "solution",
+        "options",
+        "answer"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Số hiệu câu như in trên đề, VD: '1', '12'. Không kèm chữ 'Câu'."
+        },
+        "type": {
+          "enum": [
+            "single_choice"
+          ],
+          "type": "string",
+          "description": "Bám theo tiêu đề PHẦN chứa câu: phần trắc nghiệm A–D → single_choice; phần đúng/sai ý a–d → true_false; phần trả lời ngắn → short_answer (kể cả câu yêu cầu đếm số phát biểu đúng); essay chỉ cho tự luận thật."
+        },
+        "content": {
+          "description": "Đề bài (stem): chữ, công thức, hình, âm thanh, bảng.",
+          "$ref": "#/$defs/Content"
+        },
+        "solution": {
+          "anyOf": [
+            {
+              "description": "Lời giải / hướng dẫn giải chi tiết (có thể kèm hình, công thức).",
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/Option"
+          }
+        },
+        "answer": {
+          "description": "null nếu đề KHÔNG IN MÁY đáp án (mặc định với đề chỉ có câu hỏi). Không tự giải, không tự tính, không lấy nét viết tay / khoanh tròn của thí sinh. Không bao giờ trả object rỗng hay giá trị rỗng: không có thì null.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "key"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "additionalProperties": false
+    },
+    "MultipleChoice": {
+      "required": [
+        "id",
+        "number",
+        "type",
+        "content",
+        "solution",
+        "options",
+        "answer"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Số hiệu câu như in trên đề, VD: '1', '12'. Không kèm chữ 'Câu'."
+        },
+        "type": {
+          "enum": [
+            "multiple_choice"
+          ],
+          "type": "string",
+          "description": "Bám theo tiêu đề PHẦN chứa câu: phần trắc nghiệm A–D → single_choice; phần đúng/sai ý a–d → true_false; phần trả lời ngắn → short_answer (kể cả câu yêu cầu đếm số phát biểu đúng); essay chỉ cho tự luận thật."
+        },
+        "content": {
+          "description": "Đề bài (stem): chữ, công thức, hình, âm thanh, bảng.",
+          "$ref": "#/$defs/Content"
+        },
+        "solution": {
+          "anyOf": [
+            {
+              "description": "Lời giải / hướng dẫn giải chi tiết (có thể kèm hình, công thức).",
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/Option"
+          }
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "keys"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "keys": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "null nếu đề KHÔNG IN MÁY đáp án (mặc định với đề chỉ có câu hỏi). Không tự giải, không tự tính, không lấy nét viết tay / khoanh tròn của thí sinh. Không bao giờ trả object rỗng hay giá trị rỗng: không có thì null."
+        }
+      },
+      "type": "object",
+      "additionalProperties": false
+    },
+    "TrueFalse": {
+      "description": "Câu có nhiều ý (a, b, c, d); mỗi ý được chấm Đúng hoặc Sai riêng.",
+      "required": [
+        "id",
+        "number",
+        "type",
+        "content",
+        "solution",
+        "statements",
+        "answer"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Số hiệu câu như in trên đề, VD: '1', '12'. Không kèm chữ 'Câu'."
+        },
+        "type": {
+          "enum": [
+            "true_false"
+          ],
+          "type": "string",
+          "description": "Bám theo tiêu đề PHẦN chứa câu: phần trắc nghiệm A–D → single_choice; phần đúng/sai ý a–d → true_false; phần trả lời ngắn → short_answer (kể cả câu yêu cầu đếm số phát biểu đúng); essay chỉ cho tự luận thật."
+        },
+        "content": {
+          "description": "Đề bài (stem): chữ, công thức, hình, âm thanh, bảng.",
+          "$ref": "#/$defs/Content"
+        },
+        "solution": {
+          "anyOf": [
+            {
+              "description": "Lời giải / hướng dẫn giải chi tiết (có thể kèm hình, công thức).",
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "statements": {
+          "type": "array",
+          "description": "Bắt buộc trích xuất đủ các ý a, b, c, d (kể cả khi các ý nằm tiếp ở trang sau). Không để mảng rỗng [].",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Option"
+          }
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "values"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "values": {
+                  "type": "array",
+                  "description": "Đáp án in trên đề cho từng ý: key của ý (a, b, c, d) → true (Đúng) / false (Sai). Ý không có đáp án in thì bỏ.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "key",
+                      "value"
+                    ],
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "description": "null nếu đề KHÔNG IN MÁY đáp án (mặc định với đề chỉ có câu hỏi). Không tự giải, không tự tính, không lấy nét viết tay / khoanh tròn của thí sinh. Không bao giờ trả object rỗng hay giá trị rỗng: không có thì null."
+        }
+      },
+      "type": "object",
+      "additionalProperties": false
+    },
+    "ShortAnswer": {
+      "description": "Trả lời ngắn: đáp số là số hoặc chuỗi ngắn.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Số hiệu câu như in trên đề, VD: '1', '12'. Không kèm chữ 'Câu'."
+        },
+        "type": {
+          "enum": [
+            "short_answer"
+          ],
+          "type": "string",
+          "description": "Bám theo tiêu đề PHẦN chứa câu: phần trắc nghiệm A–D → single_choice; phần đúng/sai ý a–d → true_false; phần trả lời ngắn → short_answer (kể cả câu yêu cầu đếm số phát biểu đúng); essay chỉ cho tự luận thật."
+        },
+        "content": {
+          "description": "Đề bài (stem): chữ, công thức, hình, âm thanh, bảng.",
+          "$ref": "#/$defs/Content"
+        },
+        "solution": {
+          "anyOf": [
+            {
+              "description": "Lời giải / hướng dẫn giải chi tiết (có thể kèm hình, công thức).",
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "value",
+                "acceptable",
+                "unit"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "Đáp số chính."
+                },
+                "acceptable": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  },
+                  "description": "Các dạng đáp số được chấp nhận (0,5 / 1/2)."
+                },
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          ],
+          "description": "null nếu đề KHÔNG IN MÁY đáp án (mặc định với đề chỉ có câu hỏi). Không tự giải, không tự tính, không lấy nét viết tay / khoanh tròn của thí sinh. Không bao giờ trả object rỗng hay giá trị rỗng: không có thì null."
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "number",
+        "type",
+        "content",
+        "solution",
+        "answer"
+      ],
+      "additionalProperties": false
+    },
+    "Essay": {
+      "description": "Tự luận. Có thể chia ý a), b), c) qua parts; biểu điểm qua rubric.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Số hiệu câu như in trên đề, VD: '1', '12'. Không kèm chữ 'Câu'."
+        },
+        "type": {
+          "enum": [
+            "essay"
+          ],
+          "type": "string",
+          "description": "Bám theo tiêu đề PHẦN chứa câu: phần trắc nghiệm A–D → single_choice; phần đúng/sai ý a–d → true_false; phần trả lời ngắn → short_answer (kể cả câu yêu cầu đếm số phát biểu đúng); essay chỉ cho tự luận thật."
+        },
+        "content": {
+          "description": "Đề bài (stem): chữ, công thức, hình, âm thanh, bảng.",
+          "$ref": "#/$defs/Content"
+        },
+        "solution": {
+          "anyOf": [
+            {
+              "description": "Lời giải / hướng dẫn giải chi tiết (có thể kèm hình, công thức).",
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parts": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/EssayPart"
+          }
+        },
+        "answer": {
+          "description": "Đáp án mẫu in trên đề (nếu có). Đề không in → null.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "content"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "content": {
+                  "$ref": "#/$defs/Content"
+                }
+              }
+            }
+          ]
+        },
+        "rubric": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Biểu điểm / hướng dẫn chấm.",
+          "items": {
+            "type": "object",
+            "required": [
+              "criterion"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "criterion": {
+                "$ref": "#/$defs/Content"
+              }
+            }
+          }
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "number",
+        "type",
+        "content",
+        "solution",
+        "parts",
+        "answer",
+        "rubric"
+      ],
+      "additionalProperties": false
+    },
+    "EssayPart": {
+      "type": "object",
+      "required": [
+        "label",
+        "content",
+        "answer",
+        "solution"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "'a', 'b', '1'..."
+        },
+        "content": {
+          "$ref": "#/$defs/Content"
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null nếu đề KHÔNG IN MÁY đáp án (mặc định với đề chỉ có câu hỏi). Không tự giải, không tự tính, không lấy nét viết tay / khoanh tròn của thí sinh. Không bao giờ trả object rỗng hay giá trị rỗng: không có thì null."
+        },
+        "solution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Option": {
+      "description": "Phương án (A/B/C/D) hoặc ý đúng-sai (a/b/c/d).",
+      "type": "object",
+      "required": [
+        "key",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Nhãn: 'A', 'B', 'a', 'b'..."
+        },
+        "content": {
+          "$ref": "#/$defs/Content"
+        }
+      }
+    },
+    "Content": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Các DÒNG nội dung in trên đề, chép NGUYÊN VĂN và ĐẦY ĐỦ (không tóm tắt, không bỏ dòng), mỗi phần tử một dòng; \"\" = dòng trống tách đoạn. Công thức trong dòng: $...$; công thức đứng riêng một dòng: cả dòng là $$...$$ (LaTeX theo quy ước: hóa học \\mathrm{CO_2}, nhiệt độ 100^\\circ\\mathrm{C}, không dùng ký tự Unicode ₂ ³ ° → × thay công thức). Hàng bảng số liệu: |ô|ô| (hàng thứ hai |---| nếu có tiêu đề). Hình / đồ thị / sơ đồ / BIỂU ĐỒ (cột, tròn, đường, miền — kể cả biểu đồ có ghi số liệu; KHÔNG chuyển biểu đồ thành bảng) / hàng dụng cụ thí nghiệm: MỖI hình một dòng riêng [[image page=<số trang> kind=<figure|graph|diagram|photo|table_image|other> alt=\"<mô tả ngắn>\"]] đúng chỗ hình xuất hiện."
+    },
+    "Id": {
+      "type": "string",
+      "description": "ID ổn định trong đề, dùng để tham chiếu."
+    }
+  }
+}

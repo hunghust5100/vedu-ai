@@ -2,11 +2,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.database import engine
 from app.core.redis import close_redis
+import app.services.ocr  # noqa: F401 - Đăng ký OCRService vào SERVICE_REGISTRY
+from app.web import STATIC_DIR, router as web_router
 
 
 @asynccontextmanager
@@ -33,6 +36,8 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    app.include_router(web_router)
     app.include_router(api_router)
     return app
 

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ app_name }}</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Màn hình đăng nhập bằng ADMIN_API_KEY -->
+  <div class="login-screen" id="login-screen">
+    <main class="login-wrap">
+      <div class="login-card">
+        <div class="login-head">
+          <h1 class="login-brand" id="login-app-name">{{ app_name }}</h1>
+          <p class="login-desc">Đăng nhập bằng API Key quản trị</p>
+        </div>
+
+        <form id="login-form" class="login-form" novalidate>
+          <div class="login-error hidden" id="login-error" role="alert"></div>
+
+          <label class="field">
+            <span>API Key</span>
+            <div class="input-password-wrap">
+              <input
+                type="password"
+                id="login-api-key"
+                placeholder="Nhập ADMIN_API_KEY"
+                autocomplete="current-password"
+                required
+              />
+              <button type="button" class="btn-text-toggle" id="btn-toggle-key">Hiện</button>
+            </div>
+          </label>
+
+          <label class="checkbox-inline">
+            <input type="checkbox" id="login-remember" />
+            <span>Ghi nhớ đăng nhập</span>
+          </label>
+
+          <button type="submit" class="btn btn-primary btn-block" id="btn-login-submit">
+            Đăng nhập
+          </button>
+        </form>
+      </div>
+    </main>
+
+    <footer class="login-footer">
+      <span>Copyright by hungtunes @<span class="js-current-year">{{ current_year }}</span></span>
+    </footer>
+  </div>
+
+  <!-- Giao diện quản trị chính (chỉ hiển thị sau khi xác thực API Key) -->
+  <div class="app-shell hidden" id="app-shell">
+    {% include "partials/sidebar.html" %}
+
+    <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
+    <div class="app-main">
+      {% include "partials/header.html" %}
+
+      <main class="content-area" id="content-area">
+        {% block content %}{% endblock %}
+      </main>
+
+      {% include "partials/footer.html" %}
+    </div>
+  </div>
+
+  <!-- Modal dùng chung -->
+  <div class="modal-overlay hidden" id="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card" id="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-title"></h3>
+        <button type="button" class="btn-close" id="modal-close" aria-label="Đóng">Đóng</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-footer" id="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Toast thông báo -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <!-- Metadata động từ backend (không hard code ở frontend) -->
+  <script id="ui-meta-data" type="application/json">{{ ui_meta | tojson }}</script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

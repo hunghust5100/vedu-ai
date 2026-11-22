@@ -1,0 +1,292 @@
+{% extends "base.html" %}
+
+{% block content %}
+<!-- VIEW 1: TỔNG QUAN -->
+<section class="view-section" id="view-dashboard">
+  <div class="stats-grid" id="dashboard-stats"></div>
+
+  <div class="two-col-grid">
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Đổi nhanh Model</h2>
+      </div>
+      <form id="quick-model-form" class="form-stack">
+        <div class="form-row">
+          <label class="field">
+            <span>Dịch vụ</span>
+            <select id="qm-service-code" required></select>
+          </label>
+          <label class="field">
+            <span>Cấu hình</span>
+            <select id="qm-config-code"></select>
+          </label>
+        </div>
+        <div class="form-row">
+          <label class="field">
+            <span>Nhà cung cấp</span>
+            <select id="qm-provider-id" required></select>
+          </label>
+          <label class="field">
+            <span>Model</span>
+            <input type="text" id="qm-model" placeholder="Nhập tên model" required />
+          </label>
+        </div>
+        <div class="form-row">
+          <label class="field">
+            <span>Thinking mặc định</span>
+            <input type="text" id="qm-thinking" placeholder="minimal / low / medium / high / 0" />
+          </label>
+          <div class="field field-actions">
+            <button type="submit" class="btn btn-primary">Cập nhật Model</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Jobs gần đây</h2>
+        <button type="button" class="btn btn-secondary btn-sm" data-goto-view="jobs">Xem tất cả</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Service / Model</th>
+              <th>Trạng thái</th>
+              <th>Chi phí</th>
+              <th>Thời gian</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="dashboard-recent-jobs"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- VIEW 2: PROVIDERS -->
+<section class="view-section hidden" id="view-providers">
+  <div class="card">
+    <div class="card-header">
+      <div class="toolbar">
+        <select id="filter-provider-type" aria-label="Lọc loại provider">
+          <option value="">Tất cả loại provider</option>
+        </select>
+        <select id="filter-provider-active" aria-label="Lọc trạng thái provider">
+          <option value="">Tất cả trạng thái</option>
+          <option value="true">Đang bật</option>
+          <option value="false">Đang tắt</option>
+        </select>
+      </div>
+      <button type="button" class="btn btn-primary" id="btn-new-provider">Thêm Provider</button>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Mã</th>
+            <th>Tên hiển thị</th>
+            <th>Loại</th>
+            <th>Base URL</th>
+            <th>API Key</th>
+            <th>Trạng thái</th>
+            <th class="col-actions">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="providers-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- VIEW 3: SERVICE CONFIGS -->
+<section class="view-section hidden" id="view-configs">
+  <div class="card">
+    <div class="card-header">
+      <div class="toolbar">
+        <select id="filter-config-service" aria-label="Lọc dịch vụ">
+          <option value="">Tất cả dịch vụ</option>
+        </select>
+        <select id="filter-config-active" aria-label="Lọc trạng thái cấu hình">
+          <option value="">Tất cả trạng thái</option>
+          <option value="true">Đang bật</option>
+          <option value="false">Đang tắt</option>
+        </select>
+      </div>
+      <button type="button" class="btn btn-primary" id="btn-new-config">Thêm Cấu hình</button>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Dịch vụ / Mã</th>
+            <th>Tên</th>
+            <th>Pipeline</th>
+            <th>Provider</th>
+            <th>Model / Thinking</th>
+            <th>Trạng thái</th>
+            <th class="col-actions">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="configs-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- VIEW 4: WEBHOOKS -->
+<section class="view-section hidden" id="view-webhooks">
+  <div class="card">
+    <div class="card-header">
+      <div class="toolbar">
+        <select id="filter-webhook-service" aria-label="Lọc dịch vụ webhook">
+          <option value="">Tất cả dịch vụ</option>
+        </select>
+        <select id="filter-webhook-active" aria-label="Lọc trạng thái webhook">
+          <option value="">Tất cả trạng thái</option>
+          <option value="true">Đang bật</option>
+          <option value="false">Đang tắt</option>
+        </select>
+      </div>
+      <button type="button" class="btn btn-primary" id="btn-new-webhook">Thêm Webhook</button>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Phạm vi</th>
+            <th>Callback URL</th>
+            <th>Sự kiện</th>
+            <th>Secret HMAC</th>
+            <th>Trạng thái</th>
+            <th class="col-actions">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="webhooks-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- VIEW 5: JOBS & PLAYGROUND -->
+<section class="view-section hidden" id="view-jobs">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Chạy thử dịch vụ</h2>
+    </div>
+    <form id="run-service-form" class="form-stack">
+      <div class="form-row form-row-4">
+        <label class="field">
+          <span>Dịch vụ</span>
+          <select id="run-service-code" required></select>
+        </label>
+        <label class="field">
+          <span>Cấu hình</span>
+          <select id="run-config-code">
+            <option value="">Mặc định</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>External ID</span>
+          <input type="text" id="run-external-id" placeholder="Tùy chọn" />
+        </label>
+        <label class="field">
+          <span>Đầu vào</span>
+          <select id="run-input-mode">
+            <option value="file_upload">Tải file PDF</option>
+            <option value="file_url">URL tệp PDF</option>
+            <option value="file_path">Đường dẫn cục bộ</option>
+            <option value="raw_json">JSON tùy chỉnh</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="form-row form-row-1" id="run-input-file-upload-row">
+        <label class="field">
+          <span>Tệp PDF</span>
+          <input type="file" id="run-pdf-file" accept=".pdf,application/pdf" />
+        </label>
+      </div>
+
+      <div class="form-row form-row-1 hidden" id="run-input-url-row">
+        <label class="field">
+          <span>URL tệp PDF</span>
+          <input type="url" id="run-file-url" placeholder="https://example.com/exam.pdf" />
+        </label>
+      </div>
+
+      <div class="form-row form-row-1 hidden" id="run-input-path-row">
+        <label class="field">
+          <span>Đường dẫn tệp</span>
+          <input type="text" id="run-file-path" placeholder="Đường dẫn tệp PDF" />
+        </label>
+      </div>
+
+      <div class="form-row form-row-1 hidden" id="run-input-json-row">
+        <label class="field">
+          <span>JSON Input</span>
+          <textarea id="run-raw-json" rows="4" placeholder='{"file_path": "..."}'></textarea>
+        </label>
+      </div>
+
+      <div class="form-actions-inline">
+        <button type="button" class="btn btn-primary" id="btn-submit-async-job">Đẩy vào hàng đợi</button>
+        <button type="button" class="btn btn-secondary" id="btn-submit-sync-job">Chạy ngay</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div class="toolbar">
+        <select id="filter-job-service" aria-label="Lọc theo dịch vụ">
+          <option value="">Tất cả dịch vụ</option>
+        </select>
+        <select id="filter-job-status" aria-label="Lọc theo trạng thái">
+          <option value="">Tất cả trạng thái</option>
+        </select>
+        <input type="text" id="filter-job-external" placeholder="Lọc external_id..." aria-label="Lọc external_id" />
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-job-filter">Lọc</button>
+      </div>
+      <div class="toolbar">
+        <label class="checkbox-inline">
+          <input type="checkbox" id="chk-auto-refresh" />
+          <span>Tự làm mới (5s)</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Job ID / External</th>
+            <th>Dịch vụ / Pipeline</th>
+            <th>Model</th>
+            <th>Trạng thái</th>
+            <th>Tokens / Credits</th>
+            <th>Chi phí</th>
+            <th>Webhook</th>
+            <th>Tạo lúc</th>
+            <th class="col-actions">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="jobs-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="pagination-bar" id="jobs-pagination">
+      <span id="jobs-page-info">0 bản ghi</span>
+      <div class="toolbar">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-jobs-prev">Trước</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-jobs-next">Sau</button>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
