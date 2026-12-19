@@ -1,7 +1,7 @@
-# Thiết Kế CSDL — `ai-service` (5 Bảng, Mở Rộng Đa Dịch Vụ AI)
+# Thiết Kế CSDL — `ai-service` (6 Bảng, Mở Rộng Đa Dịch Vụ AI)
 
 > [!NOTE]
-> Thiết kế **5 bảng cốt lõi** trên PostgreSQL, hoàn toàn **độc lập nghiệp vụ (service-agnostic)** để dùng chung cho **OCR**, **Solve** (giải đề / giải bài tập), và bất kỳ dịch vụ AI nào thêm về sau (`grading`, `question_gen`, `explain`, `chat`...) mà **không cần thêm hay sửa bảng**.
+> Thiết kế **6 bảng cốt lõi** trên PostgreSQL (gồm 5 bảng service-agnostic + `outbox_events`), hoàn toàn **độc lập nghiệp vụ (service-agnostic)** để dùng chung cho **OCR**, **Solve** (giải đề / giải bài tập), và bất kỳ dịch vụ AI nào thêm về sau (`grading`, `question_gen`, `explain`, `chat`...) mà **không cần thêm hay sửa bảng**.
 
 ---
 
@@ -238,6 +238,29 @@ Dùng chung cho cả job chạy **bất đồng bộ** (Redis + Webhook, VD: `oc
 | `cost_usd` | `NUMERIC(12,6)` | DEFAULT `0` | |
 | `detail` | `JSONB` | DEFAULT `{}` | Chi tiết gọn: `{chunk, finish_reason}` hoặc `{url, http_status, response}` hoặc `{error}` |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL | |
+
+---
+
+### Bảng 6: `outbox_events` — Transactional Outbox (At-least-once sang Redis / S3)
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| `id` | `UUID` | PK | |
+| `aggregate_type` | `VARCHAR(64)` | NOT NULL | VD: `job` |
+| `aggregate_id` | `UUID` | NOT NULL | Tham chiếu logic tới `jobs.id` (không FK) |
+| `event_type` | `VARCHAR(64)` | NOT NULL | `job.enqueue` \| `webhook.enqueue` \| `storage.delete_prefix` |
+| `payload` | `JSONB` | NOT NULL | Dữ liệu thực thi sự kiện |
+| `status` | `VARCHAR(24)` | NOT NULL | `pending` \| `processing` \| `processed` \| `failed` |
+| `retry_count` | `INT` | DEFAULT `0` | Số lần đã retry |
+| `max_retries` | `INT` | DEFAULT `5` | Ngưỡng retry tối đa trước khi đánh dấu `failed` |
+| `next_retry_at` | `TIMESTAMPTZ` | NOT NULL | Thời điểm tới hạn retry tiếp theo |
+| `locked_at` | `TIMESTAMPTZ` | NULL | Thời điểm worker claim bằng `FOR UPDATE SKIP LOCKED` |
+| `processed_at` | `TIMESTAMPTZ` | NULL | Thời điểm hoàn tất |
+| `last_error` | `TEXT` | NULL | Lỗi gần nhất (tối đa 2000 ký tự) |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL | |
+| `updated_at` | `TIMESTAMPTZ` | NOT NULL | |
+
+*Indexes:* `ix_outbox_events_poll (status, next_retry_at)`, `ix_outbox_events_aggregate (aggregate_type, aggregate_id)`, `ix_outbox_events_processed_at (status, processed_at)`, `ix_outbox_events_locked_at (status, locked_at)`.
 
 ---
 

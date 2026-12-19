@@ -11,6 +11,7 @@ from typing import Any
 from app.models.enums import JobLogStatus
 from app.services.interfaces import (
     IJobService,
+    IOutboxService,
     IProviderService,
     IServiceConfigService,
     IWebhookService,
@@ -140,6 +141,7 @@ def get_service_class(service_code: str) -> type[BaseAIService]:
 __all__ = [
     "BaseAIService",
     "IJobService",
+    "IOutboxService",
     "IProviderService",
     "IServiceConfigService",
     "IWebhookService",

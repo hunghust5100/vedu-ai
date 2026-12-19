@@ -26,3 +26,16 @@ class JobLogStatus(StrEnum):
     OK = "ok"
     FAILED = "failed"
     RETRYING = "retrying"
+
+
+class OutboxStatus(StrEnum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    PROCESSED = "processed"
+    FAILED = "failed"
+
+
+class OutboxEventType(StrEnum):
+    JOB_ENQUEUE = "job.enqueue"
+    WEBHOOK_ENQUEUE = "webhook.enqueue"
+    STORAGE_DELETE_PREFIX = "storage.delete_prefix"

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 from uuid import UUID
 
@@ -11,13 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import AsyncSessionLocal
 from app.core.storage import get_storage_client
-from app.models.enums import JobLogStatus, JobStatus
+from app.models.enums import JobStatus, OutboxEventType
 from app.models.job import Job
 from app.models.provider import Provider
 from app.models.service_config import ServiceConfig
 from app.repositories import (
     JobLogRepository,
     JobRepository,
+    OutboxRepository,
     ProviderRepository,
     ServiceConfigRepository,
 )
@@ -33,8 +33,6 @@ from app.services.helpers import merge_config_dict as _merge_config_dict
 from app.services.interfaces import IJobService
 from app.workers.executor import JobExecutor
 from app.workers.queue import RedisQueueClient
-
-logger = logging.getLogger(__name__)
 
 
 def _ensure_provider_ready(provider: Provider | None, provider_id: UUID, *, label: str) -> Provider:
@@ -70,6 +68,7 @@ class JobService(IJobService):
         self._session_factory = session_factory
         self.job_repo = JobRepository(session)
         self.log_repo = JobLogRepository(session)
+        self.outbox_repo = OutboxRepository(session)
         self.config_repo = ServiceConfigRepository(session)
         self.provider_repo = ProviderRepository(session)
 
@@ -87,6 +86,7 @@ class JobService(IJobService):
         payload: ServiceRunRequest,
         *,
         require_registered_service: bool,
+        commit: bool = True,
     ) -> Job:
         cleaned_service = service_code.strip()
         if require_registered_service and cleaned_service not in SERVICE_REGISTRY:
@@ -191,7 +191,8 @@ class JobService(IJobService):
             config_snapshot=config_snapshot,
         )
         await self.job_repo.create(job)
-        await self.session.commit()
+        if commit:
+            await self.session.commit()
         return job
 
     async def run_sync(
@@ -223,38 +224,23 @@ class JobService(IJobService):
         service_code: str,
         payload: ServiceRunRequest,
     ) -> JobResponse:
-        if self.queue_client is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Redis queue chưa sẵn sàng",
-            )
-
+        """Tạo Job(queued) và sự kiện outbox job.enqueue trong cùng 1 transaction DB."""
         job = await self._resolve_config_and_create_job(
             service_code,
             payload,
             require_registered_service=False,
+            commit=False,
         )
-
-        try:
-            await self.queue_client.enqueue_job(job.service_code, job.id)
-        except Exception as exc:
-            await self.job_repo.mark_failed(
-                job.id,
-                error=f"Không thể đẩy job vào hàng đợi Redis: {exc}",
-            )
-            await self.log_repo.append_log(
-                job_id=job.id,
-                step="enqueue",
-                status=JobLogStatus.FAILED.value,
-                attempt=1,
-                detail={"error": str(exc)},
-            )
-            await self.session.commit()
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Không thể đẩy job vào hàng đợi Redis: {exc}",
-            ) from exc
-
+        await self.outbox_repo.publish(
+            aggregate_type="job",
+            aggregate_id=job.id,
+            event_type=OutboxEventType.JOB_ENQUEUE.value,
+            payload={
+                "job_id": str(job.id),
+                "service_code": job.service_code,
+            },
+        )
+        await self.session.commit()
         return JobResponse.model_validate(job)
 
     async def list_jobs(
@@ -328,13 +314,15 @@ class JobService(IJobService):
             )
         await self.log_repo.delete_by_job_id(job_id)
         await self.job_repo.delete(job)
-        await self.session.commit()
 
         if delete_storage_objects:
             storage = get_storage_client()
             if storage.is_configured():
-                prefix = storage.build_job_image_prefix(job_id)
-                try:
-                    await storage.delete_prefix(prefix)
-                except Exception as exc:
-                    logger.warning("Không thể xóa objects S3 dưới prefix '%s': %s", prefix, exc)
+                await self.outbox_repo.publish(
+                    aggregate_type="job",
+                    aggregate_id=job_id,
+                    event_type=OutboxEventType.STORAGE_DELETE_PREFIX.value,
+                    payload={"prefix": storage.build_job_image_prefix(job_id)},
+                )
+
+        await self.session.commit()

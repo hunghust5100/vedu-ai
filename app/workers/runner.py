@@ -17,6 +17,7 @@ from app.core.storage import close_storage_client
 from app.services import SERVICE_REGISTRY
 import app.services.ocr  # noqa: F401 - Đăng ký OCRService vào SERVICE_REGISTRY
 from app.workers.executor import JobExecutor
+from app.workers.outbox import OutboxRelay
 from app.workers.queue import RedisQueueClient
 from app.workers.webhook import WebhookDispatcher
 
@@ -47,6 +48,9 @@ class WorkerRunner:
         retry_poll_interval_seconds: float | None = None,
         stale_job_timeout_seconds: int | None = None,
         stale_recovery_interval_seconds: int | None = None,
+        outbox_enabled: bool | None = None,
+        outbox_poll_interval_seconds: float | None = None,
+        outbox_maintenance_interval_seconds: int | None = None,
     ) -> None:
         self.queue_client = queue_client
         self.session_factory = session_factory
@@ -77,12 +81,27 @@ class WorkerRunner:
             if stale_recovery_interval_seconds is None
             else stale_recovery_interval_seconds
         )
+        self.outbox_enabled = settings.outbox_enabled if outbox_enabled is None else bool(outbox_enabled)
+        self.outbox_poll_interval_seconds = (
+            settings.outbox_poll_interval_seconds
+            if outbox_poll_interval_seconds is None
+            else float(outbox_poll_interval_seconds)
+        )
+        self.outbox_maintenance_interval_seconds = (
+            settings.outbox_maintenance_interval_seconds
+            if outbox_maintenance_interval_seconds is None
+            else int(outbox_maintenance_interval_seconds)
+        )
 
         self.executor = JobExecutor(
             session_factory=session_factory,
             queue_client=queue_client,
         )
         self.webhook_dispatcher = WebhookDispatcher(
+            session_factory=session_factory,
+            queue_client=queue_client,
+        )
+        self.outbox_relay = OutboxRelay(
             session_factory=session_factory,
             queue_client=queue_client,
         )
@@ -201,6 +220,44 @@ class WorkerRunner:
             except TimeoutError:
                 pass
 
+    async def run_once_outbox(self) -> int:
+        """Chạy 1 lượt relay sự kiện outbox tới hạn (hữu ích cho kiểm thử)."""
+        return await self.outbox_relay.process_due_batch()
+
+    async def _outbox_relay_loop(self) -> None:
+        interval = max(0.1, self.outbox_poll_interval_seconds)
+        while not self._stop_event.is_set():
+            processed = 0
+            try:
+                processed = await self.outbox_relay.process_due_batch()
+            except Exception as exc:
+                logger.exception("Lỗi khi relay outbox events: %s", exc)
+            if processed >= self.outbox_relay.batch_size:
+                continue
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
+            except TimeoutError:
+                pass
+
+    async def _outbox_maintenance_loop(self) -> None:
+        interval = max(10, int(self.outbox_maintenance_interval_seconds))
+        while not self._stop_event.is_set():
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
+                break
+            except TimeoutError:
+                pass
+            try:
+                recovered, purged = await self.outbox_relay.run_maintenance()
+                if recovered or purged:
+                    logger.info(
+                        "Outbox maintenance: thu hồi %d lock kẹt, dọn %d event cũ",
+                        recovered,
+                        purged,
+                    )
+            except Exception as exc:
+                logger.exception("Lỗi khi chạy outbox maintenance: %s", exc)
+
     async def _stale_job_recovery_loop(self) -> None:
         interval = max(10, int(self.stale_recovery_interval_seconds))
         while not self._stop_event.is_set():
@@ -228,11 +285,21 @@ class WorkerRunner:
             if recovered:
                 logger.warning("Đã thu hồi %d job bị kẹt ở trạng thái running", recovered)
 
+        if self.outbox_enabled:
+            recovered_locks, purged = await self.outbox_relay.run_maintenance()
+            if recovered_locks or purged:
+                logger.info(
+                    "Outbox startup maintenance: thu hồi %d lock kẹt, dọn %d event cũ",
+                    recovered_locks,
+                    purged,
+                )
+
         logger.info(
-            "Worker khởi động (services=%s, job_concurrency=%d, webhook_concurrency=%d)",
+            "Worker khởi động (services=%s, job_concurrency=%d, webhook_concurrency=%d, outbox=%s)",
             resolve_worker_services(self._explicit_service_codes) or ["<auto>"],
             self.job_concurrency,
             self.webhook_concurrency,
+            self.outbox_enabled,
         )
 
         loops = [
@@ -240,6 +307,12 @@ class WorkerRunner:
             asyncio.create_task(self._webhook_loop(), name="webhook-loop"),
             asyncio.create_task(self._webhook_retry_promoter_loop(), name="webhook-retry-promoter"),
         ]
+        if self.outbox_enabled:
+            loops.append(asyncio.create_task(self._outbox_relay_loop(), name="outbox-relay"))
+            if self.outbox_maintenance_interval_seconds > 0:
+                loops.append(
+                    asyncio.create_task(self._outbox_maintenance_loop(), name="outbox-maintenance")
+                )
         if self.stale_job_timeout_seconds > 0 and self.stale_recovery_interval_seconds > 0:
             loops.append(
                 asyncio.create_task(self._stale_job_recovery_loop(), name="stale-job-recovery")

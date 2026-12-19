@@ -13,11 +13,13 @@ from app.core.database import get_db
 from app.core.redis import get_redis
 from app.services.interfaces import (
     IJobService,
+    IOutboxService,
     IProviderService,
     IServiceConfigService,
     IWebhookService,
 )
 from app.services.job_service import JobService
+from app.services.outbox_service import OutboxService
 from app.services.provider_service import ProviderService
 from app.services.service_config_service import ServiceConfigService
 from app.services.webhook_service import WebhookService
@@ -86,3 +88,10 @@ def get_job_service(
 ) -> IJobService:
     """Dependency cung cấp JobService gắn với AsyncSession và RedisQueueClient."""
     return JobService(session, queue_client=queue_client)
+
+
+def get_outbox_service(
+    session: AsyncSession = Depends(get_db),
+) -> IOutboxService:
+    """Dependency cung cấp OutboxService gắn với AsyncSession hiện tại."""
+    return OutboxService(session)

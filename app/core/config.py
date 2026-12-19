@@ -54,6 +54,17 @@ class Settings(BaseSettings):
     webhook_retry_base_delay_seconds: float = 2.0
     webhook_retry_poll_interval_seconds: float = 1.0
 
+    # Cấu hình Transactional Outbox Relay
+    outbox_enabled: bool = True
+    outbox_poll_interval_seconds: float = 0.5
+    outbox_batch_size: int = 20
+    outbox_max_retries: int = 5
+    outbox_retry_base_delay_seconds: float = 2.0
+    outbox_retry_max_delay_seconds: float = 120.0
+    outbox_stale_lock_timeout_seconds: int = 300
+    outbox_maintenance_interval_seconds: int = 300
+    outbox_processed_retention_days: int = 14
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [item.strip() for item in self.cors_origins.split(",") if item.strip()]

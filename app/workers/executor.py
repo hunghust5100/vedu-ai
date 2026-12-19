@@ -12,18 +12,19 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import AsyncSessionLocal
-from app.models.enums import JobLogStatus, JobStatus, WebhookStatus
+from app.models.enums import JobLogStatus, JobStatus, OutboxEventType, WebhookStatus
 from app.models.job import Job
 from app.models.provider import Provider
 from app.repositories import (
     JobLogRepository,
     JobRepository,
+    OutboxRepository,
     ProviderRepository,
     ServiceConfigRepository,
     WebhookRepository,
 )
 from app.services import ServiceExecutionResult, get_service_class, normalize_service_result
-from app.workers.queue import RedisQueueClient, WebhookTaskMessage
+from app.workers.queue import RedisQueueClient
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +134,7 @@ class JobExecutor:
         duration_ms: int,
         *,
         dispatch_webhooks: bool = True,
-    ) -> tuple[Job | None, list[uuid.UUID]]:
+    ) -> Job | None:
         event = "job.completed"
         async with self.session_factory() as session:
             hooks = (
@@ -188,8 +189,23 @@ class JobExecutor:
                 duration_ms=duration_ms,
                 webhook_status=webhook_status,
             )
+
+            outbox_repo = OutboxRepository(session)
+            for hook in hooks:
+                await outbox_repo.publish(
+                    aggregate_type="job",
+                    aggregate_id=job.id,
+                    event_type=OutboxEventType.WEBHOOK_ENQUEUE.value,
+                    payload={
+                        "job_id": str(job.id),
+                        "webhook_id": str(hook.id),
+                        "event": event,
+                        "attempt": 1,
+                    },
+                )
+
             await session.commit()
-            return updated, [hook.id for hook in hooks]
+            return updated
 
     async def _finalize_failure(
         self,
@@ -199,7 +215,7 @@ class JobExecutor:
         *,
         step: str = "error",
         dispatch_webhooks: bool = True,
-    ) -> tuple[Job | None, list[uuid.UUID]]:
+    ) -> Job | None:
         event = "job.failed"
         async with self.session_factory() as session:
             hooks = (
@@ -226,42 +242,23 @@ class JobExecutor:
                 duration_ms=duration_ms,
                 webhook_status=webhook_status,
             )
-            await session.commit()
-            return updated, [hook.id for hook in hooks]
 
-    async def _enqueue_webhooks(
-        self,
-        job_id: uuid.UUID,
-        hook_ids: list[uuid.UUID],
-        event: str,
-    ) -> None:
-        if not hook_ids or self.queue_client is None:
-            return
-        try:
-            for hook_id in hook_ids:
-                await self.queue_client.enqueue_webhook(
-                    WebhookTaskMessage(
-                        job_id=job_id,
-                        webhook_id=hook_id,
-                        event=event,
-                        attempt=1,
-                    )
+            outbox_repo = OutboxRepository(session)
+            for hook in hooks:
+                await outbox_repo.publish(
+                    aggregate_type="job",
+                    aggregate_id=job.id,
+                    event_type=OutboxEventType.WEBHOOK_ENQUEUE.value,
+                    payload={
+                        "job_id": str(job.id),
+                        "webhook_id": str(hook.id),
+                        "event": event,
+                        "attempt": 1,
+                    },
                 )
-        except Exception as exc:
-            logger.exception("Không thể đẩy webhook task cho job %s: %s", job_id, exc)
-            async with self.session_factory() as session:
-                await JobRepository(session).update_webhook_status(
-                    job_id,
-                    WebhookStatus.FAILED.value,
-                )
-                await JobLogRepository(session).append_log(
-                    job_id=job_id,
-                    step="webhook",
-                    status=JobLogStatus.FAILED.value,
-                    attempt=1,
-                    detail={"error": f"Enqueue webhook thất bại: {exc}"},
-                )
-                await session.commit()
+
+            await session.commit()
+            return updated
 
     async def execute_job(
         self,
@@ -269,7 +266,7 @@ class JobExecutor:
         *,
         dispatch_webhooks: bool = True,
     ) -> Job | None:
-        """Claim nguyên tử một job đang queued, chạy service và đẩy webhook sang queue riêng."""
+        """Claim nguyên tử một job đang queued, chạy service và ghi webhook event vào Outbox."""
         async with self.session_factory() as session:
             job = await JobRepository(session).claim_queued_job(job_id)
             if job is None:
@@ -286,26 +283,20 @@ class JobExecutor:
         except Exception as exc:
             duration_ms = int((time.perf_counter() - started) * 1000)
             logger.exception("Job %s (%s) thất bại: %s", job.id, job.service_code, exc)
-            updated, hook_ids = await self._finalize_failure(
+            return await self._finalize_failure(
                 job,
                 str(exc),
                 duration_ms,
                 dispatch_webhooks=dispatch_webhooks,
             )
-            if dispatch_webhooks:
-                await self._enqueue_webhooks(job.id, hook_ids, "job.failed")
-            return updated
 
         duration_ms = int((time.perf_counter() - started) * 1000)
-        updated, hook_ids = await self._finalize_success(
+        return await self._finalize_success(
             job,
             result,
             duration_ms,
             dispatch_webhooks=dispatch_webhooks,
         )
-        if dispatch_webhooks:
-            await self._enqueue_webhooks(job.id, hook_ids, "job.completed")
-        return updated
 
     async def recover_stale_running_jobs(
         self,
@@ -321,12 +312,11 @@ class JobExecutor:
 
         recovered = 0
         for job in stale_jobs:
-            _, hook_ids = await self._finalize_failure(
+            await self._finalize_failure(
                 job,
                 f"Job bị kẹt ở trạng thái running quá {stale_after_seconds}s",
                 duration_ms=0,
                 step="recovery",
             )
-            await self._enqueue_webhooks(job.id, hook_ids, "job.failed")
             recovered += 1
         return recovered

@@ -22,7 +22,7 @@
 | `GET` | `/api/v1/services/{service_code}/configs` | Lấy danh sách cấu hình (`service_configs`) của dịch vụ (lọc tùy chọn `active_only`), kèm `provider` rút gọn |
 | `PATCH` | `/api/v1/services/{service_code}/model` | Cập nhật nhanh `provider_id`, `model`, `default_thinking` (và merge `config`) cho cấu hình mặc định hoặc `config_code` chỉ định |
 | `POST` | `/api/v1/services/{service_code}/run` | **Chạy ngay đồng bộ (`200 OK`)**: gọi trực tiếp `BaseAIService` trong `SERVICE_REGISTRY`, lưu `Job` + `JobLog` và trả kết quả ngay |
-| `POST` | `/api/v1/services/{service_code}/jobs` | **Tạo job hàng đợi (`202 Accepted`)**: nhận JSON `input` (`file_url` hoặc `file_base64` cho `ocr`), lưu `Job` với `status="queued"` và đẩy vào `ai:queue:{service_code}` |
+| `POST` | `/api/v1/services/{service_code}/jobs` | **Tạo job hàng đợi (`202 Accepted`)**: nhận JSON `input` (`file_url` hoặc `file_base64` cho `ocr`), ghi `Job(status="queued")` + `outbox_events(job.enqueue)` trong cùng 1 transaction DB |
 
 ---
 
@@ -45,6 +45,9 @@
 | `GET/POST/PATCH/DELETE` | `/api/v1/providers` | Quản lý nhà cung cấp AI & API Key (API Key được mã hóa Fernet, chỉ trả `key_hint` và `has_api_key`; từ chối xóa `409` nếu còn `service_configs` tham chiếu) |
 | `GET/POST/PATCH/DELETE` | `/api/v1/service-configs` | Quản lý cấu hình chi tiết cho từng `service_code` / `code` (khi xóa tự gỡ `service_config_id` trên `jobs` về `NULL`) |
 | `GET/POST/PATCH/DELETE` | `/api/v1/webhooks` | Quản lý callback URL và secret cho webhook (chỉ trả `has_secret`) |
+| `GET` | `/api/v1/outbox` | Tra cứu sự kiện `outbox_events` (`status`, `event_type`, `aggregate_id`, `limit`, `offset`) |
+| `GET` | `/api/v1/outbox/{event_id}` | Xem chi tiết 1 sự kiện outbox |
+| `POST` | `/api/v1/outbox/{event_id}/retry` | Retry thủ công 1 sự kiện `failed`/`pending` (từ chối `409` nếu đang `processing` hoặc đã `processed`) |
 
 ---
 
