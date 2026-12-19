@@ -280,7 +280,7 @@ class LLMPipeline(BaseOCRPipeline):
         if not pages:
             raise ValueError("File PDF không có trang nào")
 
-        system = self._system_prompt(ctx, "ocr/image-to-exam.v5.md")
+        system = self._system_prompt(ctx, "ocr/llm.md")
         llm = self._build_llm(ctx)
         chunks = split_pages(len(pages), int(ctx.params.get("max_pages_per_call", 15)))
 

@@ -2,7 +2,7 @@
 
 Revision ID: 0001_init_core_tables
 Revises:
-Create Date: 2026-11-21 22:05:00
+Create Date: 2026-12-19 22:55:00
 
 """
 from __future__ import annotations
@@ -175,6 +175,7 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_jobs")),
     )

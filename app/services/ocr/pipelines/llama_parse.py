@@ -226,7 +226,7 @@ class LlamaParsePipeline(LLMPipeline):
             )
         ]
 
-        system = self._system_prompt(ctx, "ocr/markdown-to-exam.v2.md")
+        system = self._system_prompt(ctx, "ocr/llama-parse.md")
         llm = self._build_llm(ctx)
         chunks = split_pages(len(texts), int(p.get("max_pages_per_call", 15)))
 

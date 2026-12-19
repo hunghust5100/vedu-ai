@@ -271,8 +271,8 @@ class LlamaExtractPipeline(BaseOCRPipeline):
 
     async def run(self, ctx: OCRJobContext) -> ServiceExecutionResult:
         p = ctx.params
-        schema_rel = str(p.get("schema") or "ocr/exam.extract.v2.schema.json")
-        prompt_rel = str(p.get("prompt") or p.get("system_prompt") or "ocr/extract-system.v2.md")
+        schema_rel = str(p.get("schema") or "ocr/llama-extract.schema.json")
+        prompt_rel = str(p.get("prompt") or p.get("system_prompt") or "ocr/llama-extract.md")
         data_schema = load_schema(schema_rel)
         system_prompt = load_prompt(prompt_rel)
 

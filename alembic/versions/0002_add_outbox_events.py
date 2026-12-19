@@ -1,8 +1,8 @@
 """add outbox_events table (no foreign keys)
 
-Revision ID: 0004_add_outbox_events
-Revises: 0003_add_job_started_at
-Create Date: 2026-12-19 22:40:00
+Revision ID: 0002_add_outbox_events
+Revises: 0001_init_core_tables
+Create Date: 2026-12-19 22:55:00
 
 """
 from __future__ import annotations
@@ -13,8 +13,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0004_add_outbox_events"
-down_revision: Union[str, Sequence[str], None] = "0003_add_job_started_at"
+revision: str = "0002_add_outbox_events"
+down_revision: Union[str, Sequence[str], None] = "0001_init_core_tables"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -53,7 +53,12 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_outbox_events")),
     )
-    op.create_index("ix_outbox_events_poll", "outbox_events", ["status", "next_retry_at"], unique=False)
+    op.create_index(
+        "ix_outbox_events_poll",
+        "outbox_events",
+        ["status", "next_retry_at"],
+        unique=False,
+    )
     op.create_index(
         "ix_outbox_events_aggregate",
         "outbox_events",
