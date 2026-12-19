@@ -184,17 +184,17 @@ jobs:
           export IMAGE_TAG="$TARGET_TAG"
 
           echo "Pulling $DOCKER_IMAGE:$IMAGE_TAG..."
-          docker compose -f docker-compose.prod.yml pull api worker migrate
+          docker compose -f docker-compose.prod.yml pull api worker migrate </dev/null
           cleanup_login
 
           echo "Starting postgres & redis..."
-          docker compose -f docker-compose.prod.yml up -d postgres redis
+          docker compose -f docker-compose.prod.yml up -d postgres redis </dev/null
 
           echo "Running database migrations..."
-          docker compose -f docker-compose.prod.yml run --rm migrate
+          docker compose -f docker-compose.prod.yml run --rm -T migrate </dev/null
 
           echo "Deploying api & worker..."
-          docker compose -f docker-compose.prod.yml up -d --remove-orphans api worker
+          docker compose -f docker-compose.prod.yml up -d --remove-orphans api worker </dev/null
 
           echo "Checking /health and /ready..."
           READY=0
@@ -213,7 +213,7 @@ jobs:
           fi
 
           echo "Deploy succeeded ($DOCKER_IMAGE:$IMAGE_TAG). Pruning dangling images..."
-          docker image prune -f
+          docker image prune -f </dev/null
           REMOTE_EOF
 
       - name: Remove temporary SSH key
