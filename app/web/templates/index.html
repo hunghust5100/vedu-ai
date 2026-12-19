@@ -5,63 +5,24 @@
 <section class="view-section" id="view-dashboard">
   <div class="stats-grid" id="dashboard-stats"></div>
 
-  <div class="two-col-grid">
-    <div class="card">
-      <div class="card-header">
-        <h2 class="card-title">Đổi nhanh Model</h2>
-      </div>
-      <form id="quick-model-form" class="form-stack">
-        <div class="form-row">
-          <label class="field">
-            <span>Dịch vụ</span>
-            <select id="qm-service-code" required></select>
-          </label>
-          <label class="field">
-            <span>Cấu hình</span>
-            <select id="qm-config-code"></select>
-          </label>
-        </div>
-        <div class="form-row">
-          <label class="field">
-            <span>Nhà cung cấp</span>
-            <select id="qm-provider-id" required></select>
-          </label>
-          <label class="field">
-            <span>Model</span>
-            <input type="text" id="qm-model" class="input-mono" placeholder="Nhập tên model" required />
-          </label>
-        </div>
-        <div class="form-row form-row-1">
-          <label class="field">
-            <span>Thinking mặc định</span>
-            <input type="text" id="qm-thinking" class="input-mono" placeholder="minimal / low / medium / high / 0" />
-          </label>
-        </div>
-        <div class="form-actions-end">
-          <button type="submit" class="btn btn-primary">Cập nhật Model</button>
-        </div>
-      </form>
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Jobs gần đây</h2>
+      <button type="button" class="btn btn-ghost btn-sm" data-goto-view="jobs">Xem tất cả</button>
     </div>
-
-    <div class="card">
-      <div class="card-header">
-        <h2 class="card-title">Jobs gần đây</h2>
-        <button type="button" class="btn btn-ghost btn-sm" data-goto-view="jobs">Xem tất cả</button>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Service / Model</th>
-              <th>Trạng thái</th>
-              <th>Chi phí</th>
-              <th>Thời gian</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody id="dashboard-recent-jobs"></tbody>
-        </table>
-      </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Service / Model</th>
+            <th>Trạng thái</th>
+            <th>Chi phí</th>
+            <th>Thời gian</th>
+            <th class="col-actions"></th>
+          </tr>
+        </thead>
+        <tbody id="dashboard-recent-jobs"></tbody>
+      </table>
     </div>
   </div>
 </section>
@@ -128,7 +89,7 @@
             <polyline points="16 18 22 12 16 6" />
             <polyline points="8 6 2 12 8 18" />
           </svg>
-          <span>Xem Catalog JSON</span>
+          <span>Catalog JSON</span>
         </button>
         <button type="button" class="btn btn-primary" id="btn-new-config">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -144,10 +105,9 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th>Dịch vụ / Mã</th>
-            <th>Hiển thị Backend</th>
-            <th>Pipeline / Provider</th>
-            <th>Model / Thinking</th>
+            <th>Cấu hình</th>
+            <th>Provider</th>
+            <th>Model</th>
             <th>Trạng thái</th>
             <th class="col-actions">Thao tác</th>
           </tr>

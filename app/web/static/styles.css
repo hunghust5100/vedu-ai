@@ -423,13 +423,6 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
-.two-col-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  align-items: start;
-}
-
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -658,6 +651,23 @@ input:disabled, select:disabled {
   box-shadow: 0 0 0 3px var(--primary-ring);
 }
 
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  display: inline-block;
+  animation: spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
 .btn-sm {
   height: 34px;
   padding: 0 12px;
@@ -762,6 +772,41 @@ input:disabled, select:disabled {
   color: var(--danger);
 }
 
+.btn-icon-action {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.btn-icon-action svg {
+  flex-shrink: 0;
+}
+
+.btn-icon-action:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.btn-icon-action:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary-ring);
+}
+
+.btn-icon-action-danger:hover,
+.btn-icon-action-danger:focus-visible {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 /* Mono + Quick Copy */
 .mono-copy-cell {
   display: inline-flex;
@@ -836,6 +881,10 @@ input:disabled, select:disabled {
   background: var(--surface-hover);
 }
 
+.data-table code {
+  white-space: nowrap;
+}
+
 .col-actions {
   text-align: right !important;
   white-space: nowrap;
@@ -892,8 +941,8 @@ input:disabled, select:disabled {
 }
 
 .empty-inline-note {
-  margin: 6px 0 0;
-  color: var(--text-muted);
+  margin: 0;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -1123,7 +1172,6 @@ input:disabled, select:disabled {
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .two-col-grid,
   .form-row-4 {
     grid-template-columns: 1fr;
   }

@@ -308,51 +308,10 @@
       emptyLabel: "Tất cả trạng thái",
     });
 
-    populateSelect(document.getElementById("qm-service-code"), services, {
-      emptyLabel: services.length ? null : "(Chưa có dịch vụ)",
-    });
-    populateSelect(
-      document.getElementById("qm-provider-id"),
-      state.providers.map((p) => ({
-        value: p.id,
-        label: `${p.name} (${p.code})${p.is_active ? "" : " [tắt]"}`,
-      })),
-      { emptyLabel: state.providers.length ? null : "(Chưa có provider)" }
-    );
-    syncQuickModelConfigs();
-
     populateSelect(document.getElementById("run-service-code"), services, {
       emptyLabel: services.length ? null : "(Chưa có dịch vụ)",
     });
     syncRunConfigs();
-  }
-
-  function syncQuickModelConfigs() {
-    const svc = document.getElementById("qm-service-code")?.value || "";
-    const cfgSelect = document.getElementById("qm-config-code");
-    const matching = state.configs.filter((c) => c.service_code === svc);
-    populateSelect(
-      cfgSelect,
-      matching.map((c) => ({
-        value: c.code,
-        label: `${c.code}${c.is_default ? " (mặc định)" : ""} — ${c.model}`,
-      })),
-      { emptyLabel: "Mặc định" }
-    );
-
-    const selectedCode = cfgSelect?.value || "";
-    const activeCfg =
-      matching.find((c) => c.code === selectedCode) || matching.find((c) => c.is_default) || matching[0];
-    if (activeCfg) {
-      const provSel = document.getElementById("qm-provider-id");
-      const modelInput = document.getElementById("qm-model");
-      const thinkInput = document.getElementById("qm-thinking");
-      if (provSel && Array.from(provSel.options).some((o) => o.value === activeCfg.provider_id)) {
-        provSel.value = activeCfg.provider_id;
-      }
-      if (modelInput) modelInput.value = activeCfg.model || "";
-      if (thinkInput) thinkInput.value = activeCfg.default_thinking || "";
-    }
   }
 
   function syncRunConfigs() {
@@ -503,7 +462,7 @@
         <td>${formatCost(job.cost_usd)}</td>
         <td>${escapeHtml(formatDate(job.created_at))}</td>
         <td class="col-actions">
-          <button type="button" class="btn-action" data-job-detail="${escapeHtml(job.id)}">${ICONS.fileText}<span>Chi tiết</span></button>
+          <button type="button" class="btn-icon-action" data-job-detail="${escapeHtml(job.id)}" title="Chi tiết" aria-label="Chi tiết">${ICONS.fileText}</button>
         </td>
       </tr>`
       )
@@ -544,8 +503,8 @@
         <td>${boolBadge(p.is_active)}</td>
         <td class="col-actions">
           <div class="cell-actions">
-            <button type="button" class="btn-action" data-edit-provider="${escapeHtml(p.id)}">${ICONS.edit}<span>Sửa</span></button>
-            <button type="button" class="btn-action btn-action-danger" data-delete-provider="${escapeHtml(p.id)}">${ICONS.trash}<span>Xóa</span></button>
+            <button type="button" class="btn-icon-action" data-edit-provider="${escapeHtml(p.id)}" title="Sửa" aria-label="Sửa">${ICONS.edit}</button>
+            <button type="button" class="btn-icon-action btn-icon-action-danger" data-delete-provider="${escapeHtml(p.id)}" title="Xóa" aria-label="Xóa">${ICONS.trash}</button>
           </div>
         </td>
       </tr>`
@@ -692,7 +651,7 @@
 
     const tbody = document.getElementById("configs-tbody");
     if (!list.length) {
-      tbody.innerHTML = renderEmptyRow(6, "Không có cấu hình nào.");
+      tbody.innerHTML = renderEmptyRow(5, "Không có cấu hình nào.");
       return;
     }
 
@@ -702,47 +661,31 @@
       <tr>
         <td>
           <span class="cell-primary-row">
-            <strong>${escapeHtml(c.service_code)}</strong>
-            <span>/</span>
-            <code>${escapeHtml(c.code)}</code>
-            ${c.is_default ? '<span class="badge badge-info">Mặc định</span>' : ""}
-          </span>
-          <span class="cell-sub">${escapeHtml(c.name)}</span>
-        </td>
-        <td>
-          <div class="cell-primary-row">
             <strong>${escapeHtml(c.public_name || c.name)}</strong>
             ${tierBadge(c.tier)}
-            ${
-              c.expose_to_client
-                ? '<span class="badge badge-info">Công khai</span>'
-                : '<span class="badge badge-muted">Nội bộ</span>'
-            }
-          </div>
-          <span class="cell-sub">#${escapeHtml(c.display_order ?? 0)}${c.description ? ` · ${escapeHtml(c.description)}` : ""}</span>
+            ${c.is_default ? '<span class="badge badge-info">Mặc định</span>' : ""}
+            ${!c.expose_to_client ? '<span class="badge badge-muted">Nội bộ</span>' : ""}
+          </span>
+          <span class="cell-sub"><code>${escapeHtml(c.service_code)}/${escapeHtml(c.code)}</code>${c.description ? ` · ${escapeHtml(c.description)}` : ""}</span>
         </td>
         <td>
-          <code>${escapeHtml(c.pipeline_type)}</code>
-          <span class="cell-sub">${
-            c.provider
-              ? `${escapeHtml(c.provider.name)} (${escapeHtml(c.provider.code)})`
-              : escapeHtml(c.provider_id)
-          }</span>
+          <span>${c.provider ? escapeHtml(c.provider.name) : `<code>${escapeHtml(c.provider_id)}</code>`}</span>
+          <span class="cell-sub"><code>${escapeHtml(c.pipeline_type)}</code></span>
         </td>
         <td>
           <code>${escapeHtml(c.model)}</code>
-          <span class="cell-sub">thinking: ${escapeHtml(c.default_thinking || "mặc định")}</span>
+          ${c.default_thinking ? `<span class="cell-sub">${escapeHtml(c.default_thinking)}</span>` : ""}
         </td>
         <td>${boolBadge(c.is_active)}</td>
         <td class="col-actions">
           <div class="cell-actions">
             ${
               !c.is_default
-                ? `<button type="button" class="btn-action" data-default-config="${escapeHtml(c.id)}" title="Đặt làm mặc định">${ICONS.star}<span>Mặc định</span></button>`
+                ? `<button type="button" class="btn-icon-action" data-default-config="${escapeHtml(c.id)}" title="Đặt mặc định" aria-label="Đặt mặc định">${ICONS.star}</button>`
                 : ""
             }
-            <button type="button" class="btn-action" data-edit-config="${escapeHtml(c.id)}">${ICONS.edit}<span>Sửa</span></button>
-            <button type="button" class="btn-action btn-action-danger" data-delete-config="${escapeHtml(c.id)}">${ICONS.trash}<span>Xóa</span></button>
+            <button type="button" class="btn-icon-action" data-edit-config="${escapeHtml(c.id)}" title="Sửa" aria-label="Sửa">${ICONS.edit}</button>
+            <button type="button" class="btn-icon-action btn-icon-action-danger" data-delete-config="${escapeHtml(c.id)}" title="Xóa" aria-label="Xóa">${ICONS.trash}</button>
           </div>
         </td>
       </tr>`
@@ -755,14 +698,14 @@
       const catalog = await apiFetch("/catalog/services");
       const jsonText = JSON.stringify(catalog, null, 2);
       openModal({
-        title: "Catalog công khai cho Backend (GET /api/v1/catalog/services)",
+        title: "Catalog JSON",
         wide: true,
         bodyHtml: `
-          <p class="empty-inline-note" style="margin-top:0">Đây là dữ liệu sạch Backend nhận được — đã ẩn toàn bộ provider, model, pipeline, thinking và config JSON nội bộ.</p>
+          <p class="empty-inline-note">Dữ liệu công khai trả về tại <code>GET /api/v1/catalog/services</code>.</p>
           <pre class="code-block">${escapeHtml(jsonText)}</pre>
         `,
         footerHtml: `
-          <button type="button" class="btn btn-outlined" id="cat-copy">${ICONS.copy}<span>Sao chép JSON</span></button>
+          <button type="button" class="btn btn-outlined" id="cat-copy">${ICONS.copy}<span>Sao chép</span></button>
           <button type="button" class="btn btn-primary" id="cat-close">Đóng</button>
         `,
         onMount: () => {
@@ -793,20 +736,20 @@
       wide: true,
       bodyHtml: `
         <form id="config-form" class="form-stack modal-form">
-          <div class="form-section-title">Hiển thị cho Backend (Client Catalog)</div>
+          <div class="form-section-title">Hiển thị Backend</div>
           <div class="form-row">
             <label class="field">
-              <span>Tên công khai</span>
-              <input type="text" id="cf-public-name" value="${escapeHtml(existing?.public_name || "")}" placeholder="VD: Chính xác cao (mặc định dùng Tên hiển thị)" />
+              <span>Tên hiển thị</span>
+              <input type="text" id="cf-public-name" value="${escapeHtml(existing?.public_name || "")}" placeholder="VD: Chính xác cao" />
             </label>
             <label class="field">
-              <span>Mức chất lượng (tier)</span>
+              <span>Mức chất lượng</span>
               <select id="cf-tier">
                 <option value="">— Không chọn —</option>
                 ${tiers
                   .map(
                     (t) =>
-                      `<option value="${escapeHtml(t)}" ${existing?.tier === t ? "selected" : ""}>${escapeHtml(TIER_LABELS[t] || t)} (${escapeHtml(t)})</option>`
+                      `<option value="${escapeHtml(t)}" ${existing?.tier === t ? "selected" : ""}>${escapeHtml(TIER_LABELS[t] || t)}</option>`
                   )
                   .join("")}
               </select>
@@ -814,20 +757,20 @@
           </div>
           <div class="form-row">
             <label class="field">
-              <span>Mô tả ngắn</span>
-              <input type="text" id="cf-description" value="${escapeHtml(existing?.description || "")}" placeholder="VD: Tối ưu cho đề nhiều công thức và hình vẽ" />
+              <span>Mô tả</span>
+              <input type="text" id="cf-description" value="${escapeHtml(existing?.description || "")}" placeholder="VD: Phù hợp đề nhiều công thức" />
             </label>
             <label class="field">
-              <span>Thứ tự hiển thị</span>
+              <span>Thứ tự</span>
               <input type="number" id="cf-display-order" min="0" max="9999" value="${escapeHtml(existing?.display_order ?? 0)}" />
             </label>
           </div>
           <label class="checkbox-inline">
             <input type="checkbox" id="cf-expose-to-client" ${existing ? (existing.expose_to_client ? "checked" : "") : "checked"} />
-            <span>Công khai cho Backend qua Catalog API</span>
+            <span>Công khai cho Backend</span>
           </label>
 
-          <div class="form-section-title">Cấu hình kỹ thuật nội bộ (Admin only)</div>
+          <div class="form-section-title">Cấu hình AI</div>
           <div class="form-row">
             <label class="field">
               <span>Dịch vụ</span>
@@ -838,7 +781,7 @@
             </label>
             <label class="field">
               <span>Mã preset</span>
-              <input type="text" id="cf-code" class="input-mono" value="${escapeHtml(existing?.code || "")}" ${isEdit ? "disabled" : "required"} placeholder="VD: fast, standard, high_accuracy" />
+              <input type="text" id="cf-code" class="input-mono" value="${escapeHtml(existing?.code || "")}" ${isEdit ? "disabled" : "required"} placeholder="fast / standard / high_accuracy" />
             </label>
           </div>
           <div class="form-row">
@@ -980,8 +923,8 @@
         <td>${boolBadge(w.is_active)}</td>
         <td class="col-actions">
           <div class="cell-actions">
-            <button type="button" class="btn-action" data-edit-webhook="${escapeHtml(w.id)}">${ICONS.edit}<span>Sửa</span></button>
-            <button type="button" class="btn-action btn-action-danger" data-delete-webhook="${escapeHtml(w.id)}">${ICONS.trash}<span>Xóa</span></button>
+            <button type="button" class="btn-icon-action" data-edit-webhook="${escapeHtml(w.id)}" title="Sửa" aria-label="Sửa">${ICONS.edit}</button>
+            <button type="button" class="btn-icon-action btn-icon-action-danger" data-delete-webhook="${escapeHtml(w.id)}" title="Xóa" aria-label="Xóa">${ICONS.trash}</button>
           </div>
         </td>
       </tr>`
@@ -1127,8 +1070,8 @@
           <td>${escapeHtml(formatDate(j.created_at))}</td>
           <td class="col-actions">
             <div class="cell-actions">
-              <button type="button" class="btn-action" data-job-detail="${escapeHtml(j.id)}">${ICONS.fileText}<span>Chi tiết</span></button>
-              <button type="button" class="btn-action btn-action-danger" data-delete-job="${escapeHtml(j.id)}">${ICONS.trash}<span>Xóa</span></button>
+              <button type="button" class="btn-icon-action" data-job-detail="${escapeHtml(j.id)}" title="Chi tiết" aria-label="Chi tiết">${ICONS.fileText}</button>
+              <button type="button" class="btn-icon-action btn-icon-action-danger" data-delete-job="${escapeHtml(j.id)}" title="Xóa" aria-label="Xóa">${ICONS.trash}</button>
             </div>
           </td>
         </tr>`
@@ -1253,8 +1196,26 @@
 
     const btnAsync = document.getElementById("btn-submit-async-job");
     const btnSync = document.getElementById("btn-submit-sync-job");
+    const activeBtn = mode === "sync" ? btnSync : btnAsync;
+    const origAsyncHtml = btnAsync.innerHTML;
+    const origSyncHtml = btnSync.innerHTML;
+    let elapsedTimer = null;
+
     btnAsync.disabled = true;
     btnSync.disabled = true;
+    activeBtn.setAttribute("aria-busy", "true");
+
+    if (mode === "sync") {
+      const startedAt = Date.now();
+      const updateTimer = () => {
+        const secs = Math.floor((Date.now() - startedAt) / 1000);
+        btnSync.innerHTML = `<span class="spinner" aria-hidden="true"></span><span>Đang chạy (${secs}s)...</span>`;
+      };
+      updateTimer();
+      elapsedTimer = window.setInterval(updateTimer, 1000);
+    } else {
+      btnAsync.innerHTML = `<span class="spinner" aria-hidden="true"></span><span>Đang gửi...</span>`;
+    }
 
     try {
       const payload = await buildRunPayload();
@@ -1277,6 +1238,12 @@
     } catch (err) {
       handleRequestError(err);
     } finally {
+      if (elapsedTimer !== null) {
+        window.clearInterval(elapsedTimer);
+      }
+      btnAsync.innerHTML = origAsyncHtml;
+      btnSync.innerHTML = origSyncHtml;
+      activeBtn.removeAttribute("aria-busy");
       btnAsync.disabled = false;
       btnSync.disabled = false;
     }
@@ -1540,28 +1507,6 @@
         state.autoRefreshTimer = window.setInterval(() => {
           if (state.apiKey) loadJobs().catch(handleRequestError);
         }, 5000);
-      }
-    });
-
-    // Quick Model form
-    document.getElementById("qm-service-code")?.addEventListener("change", syncQuickModelConfigs);
-    document.getElementById("qm-config-code")?.addEventListener("change", syncQuickModelConfigs);
-    document.getElementById("quick-model-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const svc = document.getElementById("qm-service-code").value;
-      const cfgCode = document.getElementById("qm-config-code").value;
-      const payload = {
-        provider_id: document.getElementById("qm-provider-id").value,
-        model: document.getElementById("qm-model").value.trim(),
-        default_thinking: document.getElementById("qm-thinking").value.trim() || null,
-      };
-      if (cfgCode) payload.config_code = cfgCode;
-      try {
-        await apiFetch(`/services/${encodeURIComponent(svc)}/model`, { method: "PATCH", body: payload });
-        showToast("Đã cập nhật model", "success");
-        await loadAllData();
-      } catch (err) {
-        handleRequestError(err);
       }
     });
 
