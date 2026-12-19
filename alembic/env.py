@@ -46,6 +46,8 @@ def do_run_migrations(connection: Connection) -> None:
             text("SELECT pg_advisory_lock(:lock_id)"),
             {"lock_id": _MIGRATION_ADVISORY_LOCK_ID},
         )
+        # Kết thúc autobegin transaction của SQLAlchemy 2.0 để Alembic tự quản lý và commit từng migration.
+        connection.commit()
     try:
         context.configure(
             connection=connection,
@@ -59,10 +61,13 @@ def do_run_migrations(connection: Connection) -> None:
             context.run_migrations()
     finally:
         if use_advisory_lock:
+            if connection.in_transaction():
+                connection.rollback()
             connection.execute(
                 text("SELECT pg_advisory_unlock(:lock_id)"),
                 {"lock_id": _MIGRATION_ADVISORY_LOCK_ID},
             )
+            connection.commit()
 
 
 async def run_async_migrations() -> None:

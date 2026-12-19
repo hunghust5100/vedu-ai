@@ -86,6 +86,7 @@ class JobService(IJobService):
         payload: ServiceRunRequest,
         *,
         require_registered_service: bool,
+        client_only: bool = False,
         commit: bool = True,
     ) -> Job:
         cleaned_service = service_code.strip()
@@ -111,12 +112,22 @@ class JobService(IJobService):
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Cấu hình '{cfg.service_code}/{cfg.code}' đang bị vô hiệu hóa",
                 )
+            if client_only and not cfg.expose_to_client:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Cấu hình '{cfg.service_code}/{cfg.code}' chỉ dành cho quản trị nội bộ",
+                )
         else:
             cfg = await self.config_repo.get_default(cleaned_service, active_only=True)
             if cfg is None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Không tìm thấy cấu hình mặc định đang hoạt động cho dịch vụ '{cleaned_service}'",
+                )
+            if client_only and not cfg.expose_to_client:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Cấu hình mặc định '{cfg.service_code}/{cfg.code}' chỉ dành cho quản trị nội bộ",
                 )
 
         overrides = payload.overrides
@@ -199,11 +210,14 @@ class JobService(IJobService):
         self,
         service_code: str,
         payload: ServiceRunRequest,
+        *,
+        client_only: bool = False,
     ) -> JobDetailResponse:
         job = await self._resolve_config_and_create_job(
             service_code,
             payload,
             require_registered_service=True,
+            client_only=client_only,
         )
         session_factory = self._resolve_session_factory()
         executor = JobExecutor(session_factory=session_factory, queue_client=None)
@@ -223,12 +237,15 @@ class JobService(IJobService):
         self,
         service_code: str,
         payload: ServiceRunRequest,
+        *,
+        client_only: bool = False,
     ) -> JobResponse:
         """Tạo Job(queued) và sự kiện outbox job.enqueue trong cùng 1 transaction DB."""
         job = await self._resolve_config_and_create_job(
             service_code,
             payload,
             require_registered_service=False,
+            client_only=client_only,
             commit=False,
         )
         await self.outbox_repo.publish(

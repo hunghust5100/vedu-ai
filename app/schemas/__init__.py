@@ -1,5 +1,6 @@
 """Re-export toàn bộ Pydantic schemas cho tầng API."""
 
+from app.schemas.catalog import CatalogOptionResponse, CatalogServiceResponse
 from app.schemas.common import PaginatedResponse, ProviderSummary
 from app.schemas.job import (
     JobDetailResponse,
@@ -18,6 +19,8 @@ from app.schemas.service_config import (
 from app.schemas.webhook import WebhookCreate, WebhookResponse, WebhookUpdate
 
 __all__ = [
+    "CatalogOptionResponse",
+    "CatalogServiceResponse",
     "JobDetailResponse",
     "JobLogResponse",
     "JobOverrides",

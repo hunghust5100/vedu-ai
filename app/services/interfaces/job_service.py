@@ -22,6 +22,8 @@ class IJobService(ABC):
         self,
         service_code: str,
         payload: ServiceRunRequest,
+        *,
+        client_only: bool = False,
     ) -> JobDetailResponse:
         """Chạy ngay dịch vụ AI đồng bộ và trả kết quả trực tiếp."""
 
@@ -30,6 +32,8 @@ class IJobService(ABC):
         self,
         service_code: str,
         payload: ServiceRunRequest,
+        *,
+        client_only: bool = False,
     ) -> JobResponse:
         """Tạo job bất đồng bộ (queued) để đưa vào hàng đợi xử lý."""
 

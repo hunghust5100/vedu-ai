@@ -5,6 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from uuid import UUID
 
+from app.schemas.catalog import CatalogServiceResponse
 from app.schemas.service_config import (
     ServiceConfigCreate,
     ServiceConfigResponse,
@@ -61,3 +62,11 @@ class IServiceConfigService(ABC):
         payload: ServiceModelPatch,
     ) -> ServiceConfigResponse:
         """Cập nhật nhanh provider/model/thinking cho dịch vụ."""
+
+    @abstractmethod
+    async def list_catalog_services(self) -> list[CatalogServiceResponse]:
+        """Liệt kê danh sách dịch vụ và tùy chọn công khai sẵn sàng cho Backend."""
+
+    @abstractmethod
+    async def get_catalog_service(self, service_code: str) -> CatalogServiceResponse:
+        """Lấy thông tin công khai và các tùy chọn khả dụng của một dịch vụ."""

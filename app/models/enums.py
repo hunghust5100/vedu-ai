@@ -39,3 +39,10 @@ class OutboxEventType(StrEnum):
     JOB_ENQUEUE = "job.enqueue"
     WEBHOOK_ENQUEUE = "webhook.enqueue"
     STORAGE_DELETE_PREFIX = "storage.delete_prefix"
+
+
+class QualityTier(StrEnum):
+    FAST = "fast"
+    STANDARD = "standard"
+    ACCURATE = "accurate"
+    CUSTOM = "custom"

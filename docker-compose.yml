@@ -42,7 +42,7 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://aiservice:aiservice@postgres:5432/aiservice}
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-aiservice}:${POSTGRES_PASSWORD:-aiservice}@postgres:5432/${POSTGRES_DB:-aiservice}}
     read_only: true
     tmpfs:
       - /tmp
@@ -60,8 +60,8 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://aiservice:aiservice@postgres:5432/aiservice}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-aiservice}:${POSTGRES_PASSWORD:-aiservice}@postgres:5432/${POSTGRES_DB:-aiservice}}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_BUCKET: ${S3_BUCKET:-exam-files}
@@ -92,8 +92,8 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://aiservice:aiservice@postgres:5432/aiservice}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-aiservice}:${POSTGRES_PASSWORD:-aiservice}@postgres:5432/${POSTGRES_DB:-aiservice}}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_BUCKET: ${S3_BUCKET:-exam-files}

@@ -9,14 +9,17 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.provider import Provider
 from app.models.service_config import ServiceConfig
 from app.repositories import JobRepository, ProviderRepository, ServiceConfigRepository
+from app.schemas.catalog import CatalogOptionResponse, CatalogServiceResponse
 from app.schemas.service_config import (
     ServiceConfigCreate,
     ServiceConfigResponse,
     ServiceConfigUpdate,
     ServiceModelPatch,
 )
+from app.services import SERVICE_REGISTRY, get_service_metadata
 from app.services.helpers import (
     merge_config_dict as _merge_config_dict,
     normalize_optional_text as _normalize_optional_text,
@@ -84,6 +87,7 @@ class ServiceConfigService(IServiceConfigService):
             *conditions,
             order_by=[
                 ServiceConfig.service_code.asc(),
+                ServiceConfig.display_order.asc(),
                 ServiceConfig.is_default.desc(),
                 ServiceConfig.code.asc(),
             ],
@@ -122,6 +126,11 @@ class ServiceConfigService(IServiceConfigService):
             service_code=payload.service_code,
             code=payload.code,
             name=payload.name,
+            public_name=_normalize_optional_text(payload.public_name),
+            description=_normalize_optional_text(payload.description),
+            tier=_normalize_optional_text(payload.tier),
+            expose_to_client=bool(payload.expose_to_client),
+            display_order=int(payload.display_order),
             pipeline_type=payload.pipeline_type,
             provider_id=payload.provider_id,
             model=payload.model,
@@ -158,6 +167,26 @@ class ServiceConfigService(IServiceConfigService):
         data = payload.model_dump(exclude_unset=True)
         if "name" in data:
             cfg.name = _require_non_empty("name", data["name"])
+        if "public_name" in data:
+            cfg.public_name = _normalize_optional_text(data["public_name"])
+        if "description" in data:
+            cfg.description = _normalize_optional_text(data["description"])
+        if "tier" in data:
+            cfg.tier = _normalize_optional_text(data["tier"])
+        if "expose_to_client" in data:
+            if data["expose_to_client"] is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Trường 'expose_to_client' không được null",
+                )
+            cfg.expose_to_client = bool(data["expose_to_client"])
+        if "display_order" in data:
+            if data["display_order"] is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Trường 'display_order' không được null",
+                )
+            cfg.display_order = int(data["display_order"])
         if "pipeline_type" in data:
             cfg.pipeline_type = _require_non_empty("pipeline_type", data["pipeline_type"])
         if "model" in data:
@@ -272,3 +301,92 @@ class ServiceConfigService(IServiceConfigService):
 
         provider = await self.provider_repo.get_by_id(cfg.provider_id)
         return ServiceConfigResponse.from_model(cfg, provider)
+
+    @staticmethod
+    def _is_provider_ready(provider: Provider | None) -> bool:
+        return provider is not None and bool(provider.is_active) and bool(provider.encrypted_api_key)
+
+    @staticmethod
+    def _extract_parse_provider_id(cfg: ServiceConfig) -> UUID | None:
+        raw = (cfg.config or {}).get("parse_provider_id")
+        if raw is None or str(raw).strip() == "":
+            return None
+        try:
+            return UUID(str(raw).strip())
+        except ValueError:
+            return None
+
+    async def _filter_ready_configs(self, configs: list[ServiceConfig]) -> list[ServiceConfig]:
+        if not configs:
+            return []
+        provider_ids: list[UUID] = []
+        for cfg in configs:
+            provider_ids.append(cfg.provider_id)
+            parse_pid = self._extract_parse_provider_id(cfg)
+            if parse_pid is not None:
+                provider_ids.append(parse_pid)
+
+        provider_map = await self.provider_repo.get_map_by_ids(provider_ids)
+        ready: list[ServiceConfig] = []
+        for cfg in configs:
+            if not self._is_provider_ready(provider_map.get(cfg.provider_id)):
+                continue
+            raw_parse = (cfg.config or {}).get("parse_provider_id")
+            if raw_parse is not None and str(raw_parse).strip():
+                parse_pid = self._extract_parse_provider_id(cfg)
+                if parse_pid is None or not self._is_provider_ready(provider_map.get(parse_pid)):
+                    continue
+            ready.append(cfg)
+        return ready
+
+    @staticmethod
+    def _build_catalog_service(
+        service_code: str,
+        configs: list[ServiceConfig],
+    ) -> CatalogServiceResponse:
+        meta = get_service_metadata(service_code)
+        options = [CatalogOptionResponse.from_model(cfg) for cfg in configs]
+        default_opt = next((opt.code for opt in options if opt.is_default), None)
+        if default_opt is None and options:
+            default_opt = options[0].code
+        return CatalogServiceResponse(
+            service_code=meta.service_code,
+            name=meta.display_name,
+            description=meta.description,
+            supports_sync=meta.supports_sync,
+            supports_async=meta.supports_async,
+            input_modes=list(meta.input_modes),
+            default_option_code=default_opt,
+            options=options,
+        )
+
+    async def list_catalog_services(self) -> list[CatalogServiceResponse]:
+        configs = await self.config_repo.list_public_catalog()
+        ready_configs = await self._filter_ready_configs(configs)
+
+        grouped: dict[str, list[ServiceConfig]] = {}
+        for cfg in ready_configs:
+            if cfg.service_code not in SERVICE_REGISTRY:
+                continue
+            grouped.setdefault(cfg.service_code, []).append(cfg)
+
+        return [
+            self._build_catalog_service(code, grouped[code])
+            for code in sorted(grouped.keys())
+        ]
+
+    async def get_catalog_service(self, service_code: str) -> CatalogServiceResponse:
+        cleaned = service_code.strip()
+        if cleaned not in SERVICE_REGISTRY:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Dịch vụ '{cleaned}' chưa được đăng ký",
+            )
+        configs = await self.config_repo.list_public_catalog(service_code=cleaned)
+        ready_configs = await self._filter_ready_configs(configs)
+        if not ready_configs:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Dịch vụ '{cleaned}' hiện chưa có tùy chọn công khai nào sẵn sàng",
+            )
+        return self._build_catalog_service(cleaned, ready_configs)

@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Index,
+    Integer,
     String,
     UniqueConstraint,
     false,
@@ -34,6 +35,21 @@ class ServiceConfig(Base):
     service_code: Mapped[str] = mapped_column(String(64), nullable=False)
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
+    public_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    description: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    tier: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    expose_to_client: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    display_order: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
     pipeline_type: Mapped[str] = mapped_column(String(32), nullable=False)
     # Tham chiếu logic tới providers.id; kiểm tra hợp lệ ở tầng service.
     provider_id: Mapped[uuid.UUID] = mapped_column(
@@ -84,6 +100,13 @@ class ServiceConfig(Base):
             "service_code",
             unique=True,
             postgresql_where=text("is_default = true"),
+        ),
+        Index(
+            "ix_service_configs_catalog",
+            "service_code",
+            "is_active",
+            "expose_to_client",
+            "display_order",
         ),
     )
 

@@ -38,6 +38,11 @@ class OCRService(BaseAIService):
     """Dịch vụ OCR đề thi hỗ trợ 3 pipeline: `llm`, `llama_extract`, `llama_parse`."""
 
     service_code = "ocr"
+    display_name = "Trích xuất đề thi (OCR)"
+    description = "Chuyển đổi tệp PDF đề thi thành dữ liệu câu hỏi có cấu trúc và hình ảnh minh họa"
+    supports_sync = True
+    supports_async = True
+    input_modes = ("file_url", "file_base64")
 
     async def execute(
         self,

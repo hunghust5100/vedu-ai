@@ -6,7 +6,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
-from app.api.deps import get_job_service
+from app.api.deps import get_job_service, require_admin_api_key, require_client_or_admin_api_key
 from app.core.storage import get_storage_client
 from app.schemas.common import PaginatedResponse
 from app.schemas.job import (
@@ -29,9 +29,14 @@ router = APIRouter()
 async def run_service_sync(
     service_code: str,
     payload: ServiceRunRequest,
+    caller_role: str = Depends(require_client_or_admin_api_key),
     service: IJobService = Depends(get_job_service),
 ) -> JobDetailResponse:
-    return await service.run_sync(service_code, payload)
+    return await service.run_sync(
+        service_code,
+        payload,
+        client_only=(caller_role == "client"),
+    )
 
 
 @router.post(
@@ -43,9 +48,14 @@ async def run_service_sync(
 async def enqueue_service_job(
     service_code: str,
     payload: ServiceRunRequest,
+    caller_role: str = Depends(require_client_or_admin_api_key),
     service: IJobService = Depends(get_job_service),
 ) -> JobResponse:
-    return await service.enqueue_job(service_code, payload)
+    return await service.enqueue_job(
+        service_code,
+        payload,
+        client_only=(caller_role == "client"),
+    )
 
 
 @router.get(
@@ -130,6 +140,7 @@ async def download_job_image(
     "/jobs/{job_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     tags=["jobs"],
+    dependencies=[Depends(require_admin_api_key)],
 )
 async def delete_job(
     job_id: uuid.UUID,

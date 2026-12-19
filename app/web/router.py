@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app.core.config import settings
-from app.models.enums import JobStatus, ProviderType, WebhookStatus
+from app.models.enums import JobStatus, ProviderType, QualityTier, WebhookStatus
 from app.models.webhook import DEFAULT_WEBHOOK_EVENTS
 from app.services import SERVICE_REGISTRY
 from app.services.ocr.service import PIPELINE_MAP
@@ -32,6 +32,7 @@ def build_ui_meta() -> dict[str, Any]:
         "app_env": settings.app_env,
         "app_version": settings.app_version,
         "provider_types": [item.value for item in ProviderType],
+        "quality_tiers": [item.value for item in QualityTier],
         "job_statuses": [item.value for item in JobStatus],
         "webhook_statuses": [item.value for item in WebhookStatus],
         "webhook_events": list(DEFAULT_WEBHOOK_EVENTS),

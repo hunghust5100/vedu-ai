@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     encryption_master_key: str = ""
     admin_api_key: str = ""
+    client_api_key: str = ""
     cors_origins: str = ""
 
     # Giới hạn OCR & cache LlamaCloud (Redis)

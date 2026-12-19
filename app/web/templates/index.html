@@ -28,17 +28,17 @@
           </label>
           <label class="field">
             <span>Model</span>
-            <input type="text" id="qm-model" placeholder="Nhập tên model" required />
+            <input type="text" id="qm-model" class="input-mono" placeholder="Nhập tên model" required />
           </label>
         </div>
-        <div class="form-row">
+        <div class="form-row form-row-1">
           <label class="field">
             <span>Thinking mặc định</span>
-            <input type="text" id="qm-thinking" placeholder="minimal / low / medium / high / 0" />
+            <input type="text" id="qm-thinking" class="input-mono" placeholder="minimal / low / medium / high / 0" />
           </label>
-          <div class="field field-actions">
-            <button type="submit" class="btn btn-primary">Cập nhật Model</button>
-          </div>
+        </div>
+        <div class="form-actions-end">
+          <button type="submit" class="btn btn-primary">Cập nhật Model</button>
         </div>
       </form>
     </div>
@@ -46,7 +46,7 @@
     <div class="card">
       <div class="card-header">
         <h2 class="card-title">Jobs gần đây</h2>
-        <button type="button" class="btn btn-secondary btn-sm" data-goto-view="jobs">Xem tất cả</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-goto-view="jobs">Xem tất cả</button>
       </div>
       <div class="table-wrap">
         <table class="data-table">
@@ -80,7 +80,13 @@
           <option value="false">Đang tắt</option>
         </select>
       </div>
-      <button type="button" class="btn btn-primary" id="btn-new-provider">Thêm Provider</button>
+      <button type="button" class="btn btn-primary" id="btn-new-provider">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="12" x2="12" y1="5" y2="19" />
+          <line x1="5" x2="19" y1="12" y2="12" />
+        </svg>
+        <span>Thêm Provider</span>
+      </button>
     </div>
 
     <div class="table-wrap">
@@ -116,7 +122,22 @@
           <option value="false">Đang tắt</option>
         </select>
       </div>
-      <button type="button" class="btn btn-primary" id="btn-new-config">Thêm Cấu hình</button>
+      <div class="toolbar">
+        <button type="button" class="btn btn-outlined" id="btn-preview-catalog">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="16 18 22 12 16 6" />
+            <polyline points="8 6 2 12 8 18" />
+          </svg>
+          <span>Xem Catalog JSON</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="btn-new-config">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" x2="12" y1="5" y2="19" />
+            <line x1="5" x2="19" y1="12" y2="12" />
+          </svg>
+          <span>Thêm Cấu hình</span>
+        </button>
+      </div>
     </div>
 
     <div class="table-wrap">
@@ -124,9 +145,8 @@
         <thead>
           <tr>
             <th>Dịch vụ / Mã</th>
-            <th>Tên</th>
-            <th>Pipeline</th>
-            <th>Provider</th>
+            <th>Hiển thị Backend</th>
+            <th>Pipeline / Provider</th>
             <th>Model / Thinking</th>
             <th>Trạng thái</th>
             <th class="col-actions">Thao tác</th>
@@ -152,7 +172,13 @@
           <option value="false">Đang tắt</option>
         </select>
       </div>
-      <button type="button" class="btn btn-primary" id="btn-new-webhook">Thêm Webhook</button>
+      <button type="button" class="btn btn-primary" id="btn-new-webhook">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="12" x2="12" y1="5" y2="19" />
+          <line x1="5" x2="19" y1="12" y2="12" />
+        </svg>
+        <span>Thêm Webhook</span>
+      </button>
     </div>
 
     <div class="table-wrap">
@@ -193,7 +219,7 @@
         </label>
         <label class="field">
           <span>External ID</span>
-          <input type="text" id="run-external-id" placeholder="Tùy chọn" />
+          <input type="text" id="run-external-id" class="input-mono" placeholder="Tùy chọn" />
         </label>
         <label class="field">
           <span>Đầu vào</span>
@@ -215,20 +241,31 @@
       <div class="form-row form-row-1 hidden" id="run-input-url-row">
         <label class="field">
           <span>URL tệp PDF</span>
-          <input type="url" id="run-file-url" placeholder="https://example.com/exam.pdf" />
+          <input type="url" id="run-file-url" class="input-mono" placeholder="https://example.com/exam.pdf" />
         </label>
       </div>
 
       <div class="form-row form-row-1 hidden" id="run-input-json-row">
         <label class="field">
           <span>JSON Input</span>
-          <textarea id="run-raw-json" rows="4" placeholder='{"file_url": "https://..."}'></textarea>
+          <textarea id="run-raw-json" class="code-editor" rows="4" placeholder='{"file_url": "https://..."}'></textarea>
         </label>
       </div>
 
       <div class="form-actions-inline">
-        <button type="button" class="btn btn-primary" id="btn-submit-async-job">Đẩy vào hàng đợi</button>
-        <button type="button" class="btn btn-secondary" id="btn-submit-sync-job">Chạy ngay</button>
+        <button type="button" class="btn btn-primary" id="btn-submit-async-job">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 12H3" /><path d="M16 6H3" /><path d="M16 18H3" />
+            <path d="M18 9v6" /><path d="M21 12h-6" />
+          </svg>
+          <span>Đẩy vào hàng đợi</span>
+        </button>
+        <button type="button" class="btn btn-outlined" id="btn-submit-sync-job">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="6 3 20 12 6 21 6 3" />
+          </svg>
+          <span>Chạy ngay</span>
+        </button>
       </div>
     </form>
   </div>
@@ -242,8 +279,8 @@
         <select id="filter-job-status" aria-label="Lọc theo trạng thái">
           <option value="">Tất cả trạng thái</option>
         </select>
-        <input type="text" id="filter-job-external" placeholder="Lọc external_id..." aria-label="Lọc external_id" />
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-job-filter">Lọc</button>
+        <input type="text" id="filter-job-external" class="input-mono" placeholder="Lọc external_id..." aria-label="Lọc external_id" />
+        <button type="button" class="btn btn-outlined btn-sm" id="btn-apply-job-filter">Lọc</button>
       </div>
       <div class="toolbar">
         <label class="checkbox-inline">
@@ -275,8 +312,8 @@
     <div class="pagination-bar" id="jobs-pagination">
       <span id="jobs-page-info">0 bản ghi</span>
       <div class="toolbar">
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-jobs-prev">Trước</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-jobs-next">Sau</button>
+        <button type="button" class="btn btn-outlined btn-sm" id="btn-jobs-prev">Trước</button>
+        <button type="button" class="btn btn-outlined btn-sm" id="btn-jobs-next">Sau</button>
       </div>
     </div>
   </div>

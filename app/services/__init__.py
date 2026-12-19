@@ -112,8 +112,25 @@ def normalize_service_result(
     return ServiceExecutionResult(output=dict(raw))
 
 
+@dataclass(frozen=True, slots=True)
+class ServiceMetadata:
+    """Metadata hướng khách hàng/backend cho một dịch vụ AI đã đăng ký."""
+
+    service_code: str
+    display_name: str
+    description: str
+    supports_sync: bool = True
+    supports_async: bool = True
+    input_modes: tuple[str, ...] = ()
+
+
 class BaseAIService(ABC):
     service_code: str
+    display_name: str = ""
+    description: str = ""
+    supports_sync: bool = True
+    supports_async: bool = True
+    input_modes: tuple[str, ...] = ()
 
     @abstractmethod
     async def execute(
@@ -138,6 +155,21 @@ def get_service_class(service_code: str) -> type[BaseAIService]:
     return SERVICE_REGISTRY[service_code]
 
 
+def get_service_metadata(service_code: str) -> ServiceMetadata:
+    """Đọc metadata chuẩn hóa của một dịch vụ trong SERVICE_REGISTRY."""
+    cls = get_service_class(service_code)
+    display_name = (cls.display_name or "").strip() or service_code.upper()
+    description = (cls.description or "").strip()
+    return ServiceMetadata(
+        service_code=service_code,
+        display_name=display_name,
+        description=description,
+        supports_sync=bool(cls.supports_sync),
+        supports_async=bool(cls.supports_async),
+        input_modes=tuple(cls.input_modes or ()),
+    )
+
+
 __all__ = [
     "BaseAIService",
     "IJobService",
@@ -147,8 +179,10 @@ __all__ = [
     "IWebhookService",
     "SERVICE_REGISTRY",
     "ServiceExecutionResult",
+    "ServiceMetadata",
     "StepLogData",
     "get_service_class",
+    "get_service_metadata",
     "normalize_service_result",
     "register_service",
 ]

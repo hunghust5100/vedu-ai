@@ -55,7 +55,32 @@ class ServiceConfigRepository(BaseRepository[ServiceConfig]):
             conditions.append(ServiceConfig.is_active.is_(True))
         return await self.list(
             *conditions,
-            order_by=[ServiceConfig.is_default.desc(), ServiceConfig.code.asc()],
+            order_by=[
+                ServiceConfig.display_order.asc(),
+                ServiceConfig.is_default.desc(),
+                ServiceConfig.code.asc(),
+            ],
+        )
+
+    async def list_public_catalog(
+        self,
+        service_code: str | None = None,
+    ) -> list[ServiceConfig]:
+        """Liệt kê cấu hình công khai đang bật dành cho Client Catalog."""
+        conditions = [
+            ServiceConfig.is_active.is_(True),
+            ServiceConfig.expose_to_client.is_(True),
+        ]
+        if service_code is not None and service_code.strip():
+            conditions.append(ServiceConfig.service_code == service_code.strip())
+        return await self.list(
+            *conditions,
+            order_by=[
+                ServiceConfig.service_code.asc(),
+                ServiceConfig.display_order.asc(),
+                ServiceConfig.is_default.desc(),
+                ServiceConfig.code.asc(),
+            ],
         )
 
     async def exists_for_provider(self, provider_id: uuid.UUID) -> bool:
