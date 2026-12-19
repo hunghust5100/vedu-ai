@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import FileResponse
 
 from app.api.deps import get_job_service
+from app.core.config import settings
 from app.schemas.common import PaginatedResponse
 from app.schemas.job import (
     JobDetailResponse,
@@ -92,6 +95,24 @@ async def list_job_logs(
     service: IJobService = Depends(get_job_service),
 ) -> list[JobLogResponse]:
     return await service.list_job_logs(job_id, limit=limit)
+
+
+@router.get(
+    "/jobs/{job_id}/images/{filename}",
+    tags=["jobs"],
+)
+async def download_job_image(
+    job_id: uuid.UUID,
+    filename: str,
+) -> FileResponse:
+    safe_name = Path(filename).name
+    if not safe_name or safe_name != filename or "/" in filename or "\\" in filename or ".." in filename:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid image filename")
+    images_root = (settings.storage_dir / "jobs" / str(job_id) / "images").resolve()
+    image_path = (images_root / safe_name).resolve()
+    if not image_path.is_relative_to(images_root) or not image_path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job image not found")
+    return FileResponse(path=image_path)
 
 
 @router.delete(
