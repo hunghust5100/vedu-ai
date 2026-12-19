@@ -200,7 +200,6 @@
           <select id="run-input-mode">
             <option value="file_upload">Tải file PDF</option>
             <option value="file_url">URL tệp PDF</option>
-            <option value="file_path">Đường dẫn cục bộ</option>
             <option value="raw_json">JSON tùy chỉnh</option>
           </select>
         </label>
@@ -220,17 +219,10 @@
         </label>
       </div>
 
-      <div class="form-row form-row-1 hidden" id="run-input-path-row">
-        <label class="field">
-          <span>Đường dẫn tệp</span>
-          <input type="text" id="run-file-path" placeholder="Đường dẫn tệp PDF" />
-        </label>
-      </div>
-
       <div class="form-row form-row-1 hidden" id="run-input-json-row">
         <label class="field">
           <span>JSON Input</span>
-          <textarea id="run-raw-json" rows="4" placeholder='{"file_path": "..."}'></textarea>
+          <textarea id="run-raw-json" rows="4" placeholder='{"file_url": "https://..."}'></textarea>
         </label>
       </div>
 

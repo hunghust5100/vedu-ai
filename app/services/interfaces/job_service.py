@@ -59,5 +59,10 @@ class IJobService(ABC):
         """Lấy danh sách logs của một job."""
 
     @abstractmethod
-    async def delete_job(self, job_id: UUID) -> None:
-        """Xóa một job và logs liên quan."""
+    async def delete_job(
+        self,
+        job_id: UUID,
+        *,
+        delete_storage_objects: bool = False,
+    ) -> None:
+        """Xóa một job, logs liên quan và (tùy chọn) xóa ảnh cắt trên S3."""

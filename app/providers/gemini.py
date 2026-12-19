@@ -2,24 +2,19 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
-from pathlib import Path
 import time
 from typing import Any
-
-import httpx
 
 from app.providers.base import (
     BaseLLMProvider,
     LLMResponse,
     LLMUsage,
     calculate_token_cost_usd,
-    image_mime_type,
+    post_json_with_retry,
 )
 
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
 THINKING_LEVELS = {"minimal", "low", "medium", "high"}
 
 
@@ -39,7 +34,7 @@ def _build_thinking_config(thinking: str | None) -> dict[str, Any] | None:
 
 
 class GeminiProvider(BaseLLMProvider):
-    """Gọi Gemini `generateContent` bất đồng bộ (hỗ trợ Vision, Text, Structured Output & Thinking)."""
+    """Gọi Gemini `generateContent` bất đồng bộ (hỗ trợ Vision bytes, Text, Structured Output & Thinking)."""
 
     def _endpoint_url(self) -> str:
         base = self.base_url or DEFAULT_GEMINI_BASE_URL
@@ -47,27 +42,13 @@ class GeminiProvider(BaseLLMProvider):
             return base.format(model=self.model)
         return f"{base}/models/{self.model}:generateContent"
 
-    async def _post(
-        self,
-        url: str,
-        body: dict[str, Any],
-        timeout_s: float,
-    ) -> httpx.Response:
-        headers = {
-            "x-goog-api-key": self.api_key,
-            **dict(self.extra_config.get("headers") or {}),
-        }
-        if self.http_client is not None:
-            return await self.http_client.post(url, headers=headers, json=body, timeout=timeout_s)
-        async with httpx.AsyncClient(timeout=timeout_s) as client:
-            return await client.post(url, headers=headers, json=body)
-
     async def generate(
         self,
         *,
         system: str,
         prompt: str,
-        images: list[Path] | None = None,
+        images: list[bytes] | None = None,
+        image_mime_type: str = "image/png",
         labels: list[str] | None = None,
         thinking: str | None = None,
         temperature: float | None = None,
@@ -79,15 +60,14 @@ class GeminiProvider(BaseLLMProvider):
         retry_wait_s: float = 20.0,
     ) -> LLMResponse:
         parts: list[dict[str, Any]] = [{"text": prompt}]
-        for idx, img_path in enumerate(images or [], 1):
+        for idx, img_bytes in enumerate(images or [], 1):
             label = labels[idx - 1] if labels and idx - 1 < len(labels) else str(idx)
-            raw_bytes = await asyncio.to_thread(Path(img_path).read_bytes)
             parts.append({"text": f"Trang {label}:"})
             parts.append(
                 {
                     "inline_data": {
-                        "mime_type": image_mime_type(Path(img_path)),
-                        "data": base64.b64encode(raw_bytes).decode("ascii"),
+                        "mime_type": image_mime_type,
+                        "data": base64.b64encode(img_bytes).decode("ascii"),
                     }
                 }
             )
@@ -108,33 +88,22 @@ class GeminiProvider(BaseLLMProvider):
             "contents": [{"role": "user", "parts": parts}],
             "generationConfig": gen_cfg,
         }
+        headers = {
+            "x-goog-api-key": self.api_key,
+            **dict(self.extra_config.get("headers") or {}),
+        }
 
-        url = self._endpoint_url()
         t0 = time.perf_counter()
-        attempts = max(1, int(retries) + 1)
-        errors: list[str] = []
-        response: httpx.Response | None = None
-        used_attempts = 0
-
-        for attempt in range(attempts):
-            used_attempts = attempt + 1
-            try:
-                resp = await self._post(url, body, timeout_s)
-            except httpx.TransportError as exc:
-                errors.append(f"{type(exc).__name__}: {exc}")
-            else:
-                if resp.status_code == 200:
-                    response = resp
-                    break
-                errors.append(f"{resp.status_code}: {resp.text[:200]}")
-                if resp.status_code not in RETRY_STATUS_CODES:
-                    raise RuntimeError(f"Gemini {resp.status_code}: {resp.text[:500]}")
-
-            if attempt + 1 < attempts and retry_wait_s > 0:
-                await asyncio.sleep(retry_wait_s * (attempt + 1))
-
-        if response is None:
-            raise RuntimeError(f"Gemini lỗi sau {attempts} lần gọi: {errors}")
+        response, used_attempts, errors = await post_json_with_retry(
+            url=self._endpoint_url(),
+            headers=headers,
+            body=body,
+            timeout_s=timeout_s,
+            retries=retries,
+            retry_wait_s=retry_wait_s,
+            provider_label="Gemini",
+            http_client=self.http_client,
+        )
 
         data = response.json()
         cand = (data.get("candidates") or [{}])[0]

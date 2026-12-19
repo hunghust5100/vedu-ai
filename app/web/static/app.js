@@ -1080,10 +1080,6 @@
       const url = document.getElementById("run-file-url").value.trim();
       if (!url) throw new Error("Vui lòng nhập URL tệp PDF");
       inputObj = { file_url: url };
-    } else if (mode === "file_path") {
-      const fp = document.getElementById("run-file-path").value.trim();
-      if (!fp) throw new Error("Vui lòng nhập đường dẫn tệp");
-      inputObj = { file_path: fp };
     } else {
       try {
         inputObj = JSON.parse(document.getElementById("run-raw-json").value.trim() || "{}");
@@ -1401,7 +1397,6 @@
       const mode = e.target.value;
       document.getElementById("run-input-file-upload-row").classList.toggle("hidden", mode !== "file_upload");
       document.getElementById("run-input-url-row").classList.toggle("hidden", mode !== "file_url");
-      document.getElementById("run-input-path-row").classList.toggle("hidden", mode !== "file_path");
       document.getElementById("run-input-json-row").classList.toggle("hidden", mode !== "raw_json");
     });
     document.getElementById("btn-submit-async-job")?.addEventListener("click", () => submitServiceRun("async"));

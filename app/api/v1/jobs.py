@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from fastapi.responses import FileResponse
 
 from app.api.deps import get_job_service
-from app.core.config import settings
+from app.core.storage import get_storage_client
 from app.schemas.common import PaginatedResponse
 from app.schemas.job import (
     JobDetailResponse,
@@ -104,15 +102,28 @@ async def list_job_logs(
 async def download_job_image(
     job_id: uuid.UUID,
     filename: str,
-) -> FileResponse:
-    safe_name = Path(filename).name
-    if not safe_name or safe_name != filename or "/" in filename or "\\" in filename or ".." in filename:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid image filename")
-    images_root = (settings.storage_dir / "jobs" / str(job_id) / "images").resolve()
-    image_path = (images_root / safe_name).resolve()
-    if not image_path.is_relative_to(images_root) or not image_path.is_file():
+) -> Response:
+    storage = get_storage_client()
+    if not storage.is_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="S3 storage chưa được cấu hình",
+        )
+    try:
+        object_key = storage.build_job_image_key(job_id, filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    fetched = await storage.get_bytes(object_key)
+    if fetched is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job image not found")
-    return FileResponse(path=image_path)
+
+    data, content_type = fetched
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.delete(
@@ -122,7 +133,8 @@ async def download_job_image(
 )
 async def delete_job(
     job_id: uuid.UUID,
+    delete_storage_objects: bool = Query(default=False),
     service: IJobService = Depends(get_job_service),
 ) -> Response:
-    await service.delete_job(job_id)
+    await service.delete_job(job_id, delete_storage_objects=delete_storage_objects)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

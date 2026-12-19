@@ -10,14 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.webhook import Webhook
 from app.repositories import WebhookRepository
 from app.schemas.webhook import WebhookCreate, WebhookResponse, WebhookUpdate
+from app.services.helpers import normalize_optional_text as _normalize_optional_text
 from app.services.interfaces import IWebhookService
-
-
-def _normalize_optional_text(value: str | None) -> str | None:
-    if value is None:
-        return None
-    cleaned = value.strip()
-    return cleaned or None
 
 
 def _apply_secret(webhook: Webhook, raw_secret: str | None) -> None:

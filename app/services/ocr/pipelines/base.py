@@ -1,13 +1,12 @@
-"""Lớp cơ sở và ngữ cảnh thực thi cho các pipeline OCR."""
+"""Lớp cơ sở và ngữ cảnh thực thi in-memory + S3 cho các pipeline OCR."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-import asyncio
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
+from app.core.storage import S3StorageClient
 from app.services import ServiceExecutionResult
 
 
@@ -15,26 +14,13 @@ from app.services import ServiceExecutionResult
 class OCRJobContext:
     job_id: str
     exam_id: str
-    pdf_path: Path
-    job_dir: Path
-    images_dir: Path
-    images_prefix: str
-    raw_dir: Path
-    pages_dir: Path
+    filename: str
+    pdf_bytes: bytes
+    storage: S3StorageClient
     runtime_config: dict[str, Any]
     params: dict[str, Any]
     model: str
     thinking: str | None
-
-
-async def write_raw_text(raw_dir: Path, filename: str, content: str) -> Path:
-    def _write() -> Path:
-        raw_dir.mkdir(parents=True, exist_ok=True)
-        dest = raw_dir / filename
-        dest.write_text(content, encoding="utf-8")
-        return dest
-
-    return await asyncio.to_thread(_write)
 
 
 class BaseOCRPipeline(ABC):
@@ -42,4 +28,4 @@ class BaseOCRPipeline(ABC):
 
     @abstractmethod
     async def run(self, ctx: OCRJobContext) -> ServiceExecutionResult:
-        """Thực thi pipeline OCR và trả về ServiceExecutionResult."""
+        """Thực thi pipeline OCR hoàn toàn trong RAM, upload ảnh cắt lên S3 và trả ServiceExecutionResult."""

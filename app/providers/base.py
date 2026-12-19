@@ -1,16 +1,19 @@
-"""Giao diện chung cho các AI Provider adapters và hàm tính chi phí."""
+"""Giao diện chung cho các AI Provider adapters, HTTP retry helper và hàm tính chi phí."""
 
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_HALF_UP
-from pathlib import Path
 from typing import Any
 
 import httpx
 
+from app.core.http import get_http_client
 from app.models.enums import ProviderType
+
+RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
 
 _SIX_PLACES = Decimal("0.000001")
 _TWO_PLACES = Decimal("0.01")
@@ -70,6 +73,41 @@ def calculate_credit_cost_usd(
     return quantize_usd(_dec(credits) * usd_per_credit)
 
 
+async def post_json_with_retry(
+    *,
+    url: str,
+    headers: dict[str, str],
+    body: dict[str, Any],
+    timeout_s: float,
+    retries: int,
+    retry_wait_s: float,
+    provider_label: str,
+    http_client: httpx.AsyncClient | None = None,
+) -> tuple[httpx.Response, int, list[str]]:
+    """POST JSON qua shared httpx.AsyncClient kèm retry tuyến tính cho 429/5xx và lỗi mạng."""
+    client = http_client or get_http_client()
+    attempts = max(1, int(retries) + 1)
+    errors: list[str] = []
+
+    for attempt in range(attempts):
+        used_attempts = attempt + 1
+        try:
+            resp = await client.post(url, headers=headers, json=body, timeout=timeout_s)
+        except httpx.TransportError as exc:
+            errors.append(f"{type(exc).__name__}: {exc}")
+        else:
+            if resp.status_code == 200:
+                return resp, used_attempts, errors
+            errors.append(f"{resp.status_code}: {resp.text[:200]}")
+            if resp.status_code not in RETRY_STATUS_CODES:
+                raise RuntimeError(f"{provider_label} {resp.status_code}: {resp.text[:500]}")
+
+        if attempt + 1 < attempts and retry_wait_s > 0:
+            await asyncio.sleep(retry_wait_s * (attempt + 1))
+
+    raise RuntimeError(f"{provider_label} lỗi sau {attempts} lần gọi: {errors}")
+
+
 @dataclass(slots=True)
 class LLMUsage:
     input_tokens: int = 0
@@ -110,17 +148,8 @@ class ExtractResult:
     duration_ms: int
 
 
-def image_mime_type(path: Path) -> str:
-    suffix = path.suffix.lower()
-    if suffix in (".jpg", ".jpeg"):
-        return "image/jpeg"
-    if suffix == ".webp":
-        return "image/webp"
-    return "image/png"
-
-
 class BaseLLMProvider(ABC):
-    """Giao diện bất đồng bộ cho Vision/Text LLM providers."""
+    """Giao diện bất đồng bộ cho Vision/Text LLM providers (ảnh truyền trực tiếp dạng bytes)."""
 
     def __init__(
         self,
@@ -145,7 +174,8 @@ class BaseLLMProvider(ABC):
         *,
         system: str,
         prompt: str,
-        images: list[Path] | None = None,
+        images: list[bytes] | None = None,
+        image_mime_type: str = "image/png",
         labels: list[str] | None = None,
         thinking: str | None = None,
         temperature: float | None = None,
@@ -156,7 +186,7 @@ class BaseLLMProvider(ABC):
         retries: int = 4,
         retry_wait_s: float = 20.0,
     ) -> LLMResponse:
-        """Gọi model sinh văn bản/JSON từ prompt và (tùy chọn) danh sách ảnh trang."""
+        """Gọi model sinh văn bản/JSON từ prompt và (tùy chọn) danh sách bytes ảnh trang."""
 
 
 def create_llm_provider(

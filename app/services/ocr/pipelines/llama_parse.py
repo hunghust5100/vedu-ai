@@ -1,11 +1,9 @@
-"""Pipeline OCR `llama_parse` (alias `parse_llm`): LlamaParse v2 → Markdown + mốc hình → LLM text-only."""
+"""Pipeline OCR `llama_parse` (alias `parse_llm`): LlamaParse v2 → Markdown + mốc hình → LLM → S3."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from decimal import Decimal
-import json
-from pathlib import Path
 import re
 from typing import Any
 
@@ -16,7 +14,7 @@ from app.services import ServiceExecutionResult, StepLogData
 from app.services.ocr.json_utils import iter_image_blocks
 from app.services.ocr.media import crop_image, render_pdf_pages
 from app.services.ocr.merge import merge_exams, renumber
-from app.services.ocr.pipelines.base import OCRJobContext, write_raw_text
+from app.services.ocr.pipelines.base import OCRJobContext
 from app.services.ocr.pipelines.llm import ContentError, LLMPipeline, chunk_prompt, split_pages
 from app.services.ocr.validation import all_blocks, extract_questions, plain_text, validate_exam_schema
 
@@ -69,13 +67,13 @@ def page_texts(
 async def place_figures(
     exam: dict[str, Any],
     figures: dict[str, tuple[int, list[float]]],
-    pages: list[Path],
+    pages: list[bytes],
     ctx: OCRJobContext,
-) -> tuple[int, list[str], list[str]]:
-    """Cắt ảnh theo mốc `figure=hP_K` từ bbox của LlamaParse."""
+) -> tuple[int, list[str], list[dict[str, Any]]]:
+    """Cắt ảnh trong RAM theo mốc `figure=hP_K` từ bbox của LlamaParse và upload thẳng lên S3."""
     cropped = 0
     unknown: list[str] = []
-    saved_rel_paths: list[str] = []
+    uploaded_images: list[dict[str, Any]] = []
     for img in iter_image_blocks(exam):
         fid = img.pop("figure", None)
         img.pop("page", None)
@@ -90,13 +88,19 @@ async def place_figures(
             unknown.append(str(fid))
             continue
         name = f"p{page:02d}_{fid}.png"
-        await crop_image(pages[page - 1], bbox, ctx.images_dir / name)
-        rel_src = f"{ctx.images_prefix}/{name}"
-        img["src"] = rel_src
+        png_bytes = await crop_image(pages[page - 1], bbox)
+        object_key = ctx.storage.build_job_image_key(ctx.job_id, name)
+        uploaded = await ctx.storage.put_bytes(
+            object_key,
+            png_bytes,
+            content_type="image/png",
+            metadata={"job-id": ctx.job_id, "source-page": str(page), "figure-id": str(fid)},
+        )
+        img["src"] = uploaded.object_key
         img["source"] = {"pages": [page], "bbox": bbox}
-        saved_rel_paths.append(rel_src)
+        uploaded_images.append(uploaded.to_dict())
         cropped += 1
-    return cropped, unknown, saved_rel_paths
+    return cropped, unknown, uploaded_images
 
 
 class LlamaParsePipeline(LLMPipeline):
@@ -183,7 +187,8 @@ class LlamaParsePipeline(LLMPipeline):
 
         parse_client = self._build_parse_client(ctx)
         parsed = await parse_client.parse(
-            ctx.pdf_path,
+            ctx.pdf_bytes,
+            filename=ctx.filename,
             tier=parse_tier,
             version=parse_version,
             options=parse_options,
@@ -202,9 +207,6 @@ class LlamaParsePipeline(LLMPipeline):
         )
         if not texts:
             raise ValueError("LlamaParse không trả về trang nội dung nào")
-
-        await write_raw_text(ctx.raw_dir, "parse.md", "\n\n".join(texts))
-        await write_raw_text(ctx.raw_dir, "parse_figures.json", json.dumps(figures, ensure_ascii=False))
 
         step_logs: list[StepLogData] = [
             StepLogData(
@@ -255,13 +257,13 @@ class LlamaParsePipeline(LLMPipeline):
 
         exam = merge_exams(results) if len(results) > 1 else renumber(results[0])
 
-        image_rel_paths: list[str] = []
+        uploaded_images: list[dict[str, Any]] = []
         cropped = 0
         unknown_figures: list[str] = []
         if figures:
             dpi = int(p.get("dpi", 150))
-            pages = await render_pdf_pages(ctx.pdf_path, ctx.pages_dir, dpi=dpi)
-            cropped, unknown_figures, image_rel_paths = await place_figures(exam, figures, pages, ctx)
+            pages = await render_pdf_pages(ctx.pdf_bytes, dpi=dpi)
+            cropped, unknown_figures, uploaded_images = await place_figures(exam, figures, pages, ctx)
 
         schema_errors = validate_exam_schema(exam)
         llm_cost = quantize_usd(totals["cost_usd"])
@@ -288,8 +290,9 @@ class LlamaParsePipeline(LLMPipeline):
             output={
                 "exam": exam,
                 "artifacts": {
-                    "images": image_rel_paths,
-                    "raw_dir": f"jobs/{ctx.job_id}/raw",
+                    "storage": "s3",
+                    "bucket": ctx.storage.bucket,
+                    "images": uploaded_images,
                 },
                 "schema_errors": schema_errors,
             },

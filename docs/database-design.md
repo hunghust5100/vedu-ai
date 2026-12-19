@@ -204,7 +204,7 @@ Dùng chung cho cả job chạy **bất đồng bộ** (Redis + Webhook, VD: `oc
 | `status` | `VARCHAR(24)` | NOT NULL | `queued` \| `running` \| `succeeded` \| `failed` |
 | `input` | `JSONB` | NOT NULL | Đầu vào tùy dịch vụ — VD `ocr`: `{file_url, pages}`; `solve`: `{question, images, subject}` |
 | `config_snapshot` | `JSONB` | NOT NULL | Ảnh chụp cấu hình lúc chạy (provider, base_url, model, thinking, config — **không có API key**) |
-| `output` | `JSONB` | NULL | Kết quả tùy dịch vụ — VD `ocr`: `{exam, artifacts}`; `solve`: `{answer, steps, explanation}` |
+| `output` | `JSONB` | NULL | Kết quả tùy dịch vụ — VD `ocr`: `{exam, artifacts: {storage: "s3", bucket, images: [{filename, object_key, bucket, content_type, size_bytes, sha256}]}, schema_errors}`; `solve`: `{answer, steps, explanation}` |
 | `input_tokens` | `INT` | DEFAULT `0` | Tổng token đầu vào (từ API metadata) |
 | `output_tokens` | `INT` | DEFAULT `0` | Tổng token đầu ra (từ API metadata) |
 | `cached_tokens` | `INT` | DEFAULT `0` | Token đọc từ cache |
@@ -215,6 +215,7 @@ Dùng chung cho cả job chạy **bất đồng bộ** (Redis + Webhook, VD: `oc
 | `error` | `TEXT` | NULL | Chi tiết lỗi nếu thất bại |
 | `webhook_status` | `VARCHAR(24)` | NULL | `pending` \| `delivered` \| `failed` \| `null` (nếu chạy sync không dùng webhook) |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL | |
+| `started_at` | `TIMESTAMPTZ` | NULL | Thời điểm worker claim job sang `running` (dùng cho stale job recovery) |
 | `finished_at` | `TIMESTAMPTZ` | NULL | |
 
 *Indexes:* `(service_code, created_at DESC)`, `(status, created_at DESC)`, `(external_id)`.

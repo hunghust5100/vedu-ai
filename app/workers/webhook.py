@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.core.http import get_http_client
 from app.core.security import sign_webhook_payload
 from app.models.enums import JobLogStatus, WebhookStatus
 from app.models.job import Job
@@ -85,15 +86,13 @@ class WebhookDispatcher:
         body_bytes: bytes,
         headers: dict[str, str],
     ) -> httpx.Response:
-        if self._external_http_client is not None:
-            return await self._external_http_client.post(
-                url,
-                content=body_bytes,
-                headers=headers,
-                timeout=self.timeout_seconds,
-            )
-        async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-            return await client.post(url, content=body_bytes, headers=headers)
+        client = self._external_http_client or get_http_client()
+        return await client.post(
+            url,
+            content=body_bytes,
+            headers=headers,
+            timeout=self.timeout_seconds,
+        )
 
     async def _recompute_job_webhook_status(
         self,

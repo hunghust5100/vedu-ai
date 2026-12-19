@@ -1,11 +1,9 @@
-"""Pipeline OCR `llama_extract`: PDF → LlamaExtract v2 → hậu xử lý + cắt ảnh citation."""
+"""Pipeline OCR `llama_extract`: PDF bytes trong RAM → LlamaExtract v2 → cắt ảnh citation upload S3."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 import copy
-import json
-from pathlib import Path
 from typing import Any
 
 from app.models.enums import JobLogStatus
@@ -21,7 +19,7 @@ from app.services.ocr.output_schema import (
     drop_extra_nulls,
     nullable_fields,
 )
-from app.services.ocr.pipelines.base import BaseOCRPipeline, OCRJobContext, write_raw_text
+from app.services.ocr.pipelines.base import BaseOCRPipeline, OCRJobContext
 from app.services.ocr.rich_text import content_to_blocks
 from app.services.ocr.validation import validate_exam_schema
 
@@ -161,10 +159,13 @@ async def _normalize_images(
     exam: dict[str, Any],
     *,
     ctx: OCRJobContext | None = None,
-    pages: list[Path] | None = None,
-) -> tuple[int, list[str]]:
+    dpi: int = 150,
+    source_pages: int = 0,
+) -> tuple[int, list[dict[str, Any]]]:
     cropped = 0
-    saved_rel_paths: list[str] = []
+    uploaded_images: list[dict[str, Any]] = []
+    pages: list[bytes] | None = None
+
     for idx, img in enumerate(iter_image_blocks(exam), 1):
         page = _valid_page(img.pop("page", None))
         bbox = _valid_bbox(img.pop("bbox", None))
@@ -182,25 +183,42 @@ async def _normalize_images(
             if src_meta:
                 img["source"] = src_meta
 
-        if ctx and pages and page and bbox and 1 <= page <= len(pages) and not img["src"]:
-            name = f"p{page:02d}_f{idx}.png"
-            await crop_image(pages[page - 1], bbox, ctx.images_dir / name)
-            rel_src = f"{ctx.images_prefix}/{name}"
-            img["src"] = rel_src
-            saved_rel_paths.append(rel_src)
-            cropped += 1
-    return cropped, saved_rel_paths
+        need_crop = (
+            ctx is not None
+            and page is not None
+            and bbox is not None
+            and not img["src"]
+            and (source_pages <= 0 or page <= source_pages)
+        )
+        if need_crop:
+            assert ctx is not None
+            if pages is None:
+                pages = await render_pdf_pages(ctx.pdf_bytes, dpi=dpi)
+            if 1 <= page <= len(pages):
+                name = f"p{page:02d}_f{idx}.png"
+                png_bytes = await crop_image(pages[page - 1], bbox)
+                object_key = ctx.storage.build_job_image_key(ctx.job_id, name)
+                uploaded = await ctx.storage.put_bytes(
+                    object_key,
+                    png_bytes,
+                    content_type="image/png",
+                    metadata={"job-id": ctx.job_id, "source-page": str(page)},
+                )
+                img["src"] = uploaded.object_key
+                uploaded_images.append(uploaded.to_dict())
+                cropped += 1
+    return cropped, uploaded_images
 
 
 async def postprocess_extract(
     extract_result: dict[str, Any],
     *,
     ctx: OCRJobContext | None = None,
-    pages: list[Path] | None = None,
+    dpi: int = 150,
     source_pages: int | None = None,
     extract_metadata: dict[str, Any] | None = None,
     page_dims: list[tuple[float, float]] | None = None,
-) -> tuple[dict[str, Any], int, list[str]]:
+) -> tuple[dict[str, Any], int, list[dict[str, Any]]]:
     exam = copy.deepcopy(extract_result)
     _attach_citation_bboxes(exam, extract_metadata, page_dims=page_dims)
     for sec in exam.get("sections") or []:
@@ -211,7 +229,12 @@ async def postprocess_extract(
     _fix_true_false_answers(exam)
     exam = drop_extra_nulls(exam, nullable_fields())
     exam = content_to_blocks(exam, content_fields(), block_enums())
-    cropped, image_rel_paths = await _normalize_images(exam, ctx=ctx, pages=pages)
+    cropped, uploaded_images = await _normalize_images(
+        exam,
+        ctx=ctx,
+        dpi=dpi,
+        source_pages=source_pages or 0,
+    )
     exam = renumber(exam)
 
     meta = exam.setdefault("meta", {})
@@ -221,7 +244,7 @@ async def postprocess_extract(
         sp = meta.get("sourcePages")
         if not isinstance(sp, int) or sp < 1:
             meta["sourcePages"] = source_pages
-    return exam, cropped, image_rel_paths
+    return exam, cropped, uploaded_images
 
 
 class LlamaExtractPipeline(BaseOCRPipeline):
@@ -253,13 +276,14 @@ class LlamaExtractPipeline(BaseOCRPipeline):
         data_schema = load_schema(schema_rel)
         system_prompt = load_prompt(prompt_rel)
 
-        n_pages, page_dims = await inspect_pdf(ctx.pdf_path)
+        n_pages, page_dims = await inspect_pdf(ctx.pdf_bytes)
         tier = str(p.get("extract_tier") or p.get("tier") or ctx.model or "cost_effective")
         parse_tier = str(p.get("parse_tier") or "cost_effective")
 
         client = self._build_client(ctx)
         extracted = await client.extract(
-            ctx.pdf_path,
+            ctx.pdf_bytes,
+            filename=ctx.filename,
             data_schema=data_schema,
             system_prompt=system_prompt,
             tier=tier,
@@ -278,23 +302,11 @@ class LlamaExtractPipeline(BaseOCRPipeline):
             n_pages=n_pages,
         )
 
-        await write_raw_text(
-            ctx.raw_dir,
-            "extract_job.json",
-            json.dumps(extracted.raw_job, ensure_ascii=False, indent=2) + "\n",
-        )
-        await write_raw_text(
-            ctx.raw_dir,
-            "response.txt",
-            json.dumps(extracted.extract_result, ensure_ascii=False, indent=2) + "\n",
-        )
-
         dpi = int(p.get("dpi", 150))
-        pages = await render_pdf_pages(ctx.pdf_path, ctx.pages_dir, dpi=dpi)
-        exam, cropped, image_rel_paths = await postprocess_extract(
+        exam, cropped, uploaded_images = await postprocess_extract(
             extracted.extract_result,
             ctx=ctx,
-            pages=pages,
+            dpi=dpi,
             source_pages=n_pages,
             extract_metadata=extracted.extract_metadata,
             page_dims=page_dims,
@@ -333,8 +345,9 @@ class LlamaExtractPipeline(BaseOCRPipeline):
             output={
                 "exam": exam,
                 "artifacts": {
-                    "images": image_rel_paths,
-                    "raw_dir": f"jobs/{ctx.job_id}/raw",
+                    "storage": "s3",
+                    "bucket": ctx.storage.bucket,
+                    "images": uploaded_images,
                 },
                 "schema_errors": schema_errors,
             },

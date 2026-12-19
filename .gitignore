@@ -10,13 +10,8 @@ venv/
 __pycache__/
 *.py[cod]
 *$py.class
-.pytest_cache/
 .mypy_cache/
 .ruff_cache/
-
-# Local storage (keep directory structure)
-storage/*
-!storage/.gitkeep
 
 # IDE / OS
 .vscode/

@@ -2,24 +2,19 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
-from pathlib import Path
 import time
 from typing import Any
-
-import httpx
 
 from app.providers.base import (
     BaseLLMProvider,
     LLMResponse,
     LLMUsage,
     calculate_token_cost_usd,
-    image_mime_type,
+    post_json_with_retry,
 )
 
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
-RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
 REASONING_EFFORTS = {"minimal", "low", "medium", "high"}
 
 
@@ -32,28 +27,13 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             return base
         return f"{base}/chat/completions"
 
-    async def _post(
-        self,
-        url: str,
-        body: dict[str, Any],
-        timeout_s: float,
-    ) -> httpx.Response:
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-            **dict(self.extra_config.get("headers") or {}),
-        }
-        if self.http_client is not None:
-            return await self.http_client.post(url, headers=headers, json=body, timeout=timeout_s)
-        async with httpx.AsyncClient(timeout=timeout_s) as client:
-            return await client.post(url, headers=headers, json=body)
-
     async def generate(
         self,
         *,
         system: str,
         prompt: str,
-        images: list[Path] | None = None,
+        images: list[bytes] | None = None,
+        image_mime_type: str = "image/png",
         labels: list[str] | None = None,
         thinking: str | None = None,
         temperature: float | None = None,
@@ -66,16 +46,14 @@ class OpenAICompatibleProvider(BaseLLMProvider):
     ) -> LLMResponse:
         if images:
             user_content: Any = [{"type": "text", "text": prompt}]
-            for idx, img_path in enumerate(images, 1):
+            for idx, img_bytes in enumerate(images, 1):
                 label = labels[idx - 1] if labels and idx - 1 < len(labels) else str(idx)
-                raw_bytes = await asyncio.to_thread(Path(img_path).read_bytes)
-                mime = image_mime_type(Path(img_path))
-                b64 = base64.b64encode(raw_bytes).decode("ascii")
+                b64 = base64.b64encode(img_bytes).decode("ascii")
                 user_content.append({"type": "text", "text": f"Trang {label}:"})
                 user_content.append(
                     {
                         "type": "image_url",
-                        "image_url": {"url": f"data:{mime};base64,{b64}"},
+                        "image_url": {"url": f"data:{image_mime_type};base64,{b64}"},
                     }
                 )
         else:
@@ -105,32 +83,23 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         elif json_output:
             body["response_format"] = {"type": "json_object"}
 
-        url = self._endpoint_url()
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+            **dict(self.extra_config.get("headers") or {}),
+        }
+
         t0 = time.perf_counter()
-        attempts = max(1, int(retries) + 1)
-        errors: list[str] = []
-        response: httpx.Response | None = None
-        used_attempts = 0
-
-        for attempt in range(attempts):
-            used_attempts = attempt + 1
-            try:
-                resp = await self._post(url, body, timeout_s)
-            except httpx.TransportError as exc:
-                errors.append(f"{type(exc).__name__}: {exc}")
-            else:
-                if resp.status_code == 200:
-                    response = resp
-                    break
-                errors.append(f"{resp.status_code}: {resp.text[:200]}")
-                if resp.status_code not in RETRY_STATUS_CODES:
-                    raise RuntimeError(f"OpenAI-compatible {resp.status_code}: {resp.text[:500]}")
-
-            if attempt + 1 < attempts and retry_wait_s > 0:
-                await asyncio.sleep(retry_wait_s * (attempt + 1))
-
-        if response is None:
-            raise RuntimeError(f"OpenAI-compatible lỗi sau {attempts} lần gọi: {errors}")
+        response, used_attempts, errors = await post_json_with_retry(
+            url=self._endpoint_url(),
+            headers=headers,
+            body=body,
+            timeout_s=timeout_s,
+            retries=retries,
+            retry_wait_s=retry_wait_s,
+            provider_label="OpenAI-compatible",
+            http_client=self.http_client,
+        )
 
         data = response.json()
         choice = (data.get("choices") or [{}])[0]

@@ -9,7 +9,8 @@
 
 | Method | Path | Mô tả |
 |---|---|---|
-| `GET` | `/health` | Kiểm tra trạng thái sống của service (`status`, `service`, `env`, `version`) |
+| `GET` | `/health` | Kiểm tra liveness của service (`status`, `service`, `env`, `version`) |
+| `GET` | `/ready` | Kiểm tra readiness thực tế (PostgreSQL `SELECT 1`, Redis `PING`, S3 `head_bucket`); trả `200` hoặc `503` |
 | `GET` | `/docs` | Swagger UI (OpenAPI) |
 
 ---
@@ -21,7 +22,7 @@
 | `GET` | `/api/v1/services/{service_code}/configs` | Lấy danh sách cấu hình (`service_configs`) của dịch vụ (lọc tùy chọn `active_only`), kèm `provider` rút gọn |
 | `PATCH` | `/api/v1/services/{service_code}/model` | Cập nhật nhanh `provider_id`, `model`, `default_thinking` (và merge `config`) cho cấu hình mặc định hoặc `config_code` chỉ định |
 | `POST` | `/api/v1/services/{service_code}/run` | **Chạy ngay đồng bộ (`200 OK`)**: gọi trực tiếp `BaseAIService` trong `SERVICE_REGISTRY`, lưu `Job` + `JobLog` và trả kết quả ngay |
-| `POST` | `/api/v1/services/{service_code}/jobs` | **Tạo job hàng đợi (`202 Accepted`)**: nhận JSON `input`, lưu `Job` với `status="queued"` *(sẽ nối đẩy Redis Queue ở Bước 4)* |
+| `POST` | `/api/v1/services/{service_code}/jobs` | **Tạo job hàng đợi (`202 Accepted`)**: nhận JSON `input` (`file_url` hoặc `file_base64` cho `ocr`), lưu `Job` với `status="queued"` và đẩy vào `ai:queue:{service_code}` |
 
 ---
 
@@ -32,7 +33,8 @@
 | `GET` | `/api/v1/jobs` | Danh sách lịch sử job có phân trang (`limit`, `offset`) và bộ lọc (`service_code`, `status`, `external_id`), trả `{items, total, limit, offset}` |
 | `GET` | `/api/v1/jobs/{job_id}` | Xem chi tiết job kèm danh sách `logs` |
 | `GET` | `/api/v1/jobs/{job_id}/logs` | Lấy riêng danh sách `job_logs` của một job |
-| `DELETE` | `/api/v1/jobs/{job_id}` | Xóa job và tự động dọn sạch `job_logs` liên quan (No-FK) |
+| `GET` | `/api/v1/jobs/{job_id}/images/{filename}` | Đọc và trả ảnh cắt trực tiếp từ S3 (`{S3_OCR_IMAGES_PREFIX}/{job_id}/{filename}`) — tương thích ngược cho `backend-service` |
+| `DELETE` | `/api/v1/jobs/{job_id}` | Xóa job và tự động dọn sạch `job_logs` liên quan (No-FK). Truyền `?delete_storage_objects=true` để xóa thêm ảnh cắt trên S3 |
 
 ---
 
@@ -46,7 +48,7 @@
 
 ---
 
-## 5. Quy ước Webhook gửi về Backend (Bước 4)
+## 5. Quy ước Webhook gửi về Backend
 
 - **Sự kiện hỗ trợ:** `job.completed`, `job.failed`
 - **Header xác thực:** `X-Webhook-Signature: sha256=<hex_digest>` được tạo bằng HMAC-SHA256 từ `secret` và raw request body (`app/core/security.py::sign_webhook_payload`).

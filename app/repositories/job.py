@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, update
+from sqlalchemy import ColumnElement, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import JobStatus
@@ -88,11 +88,15 @@ class JobRepository(BaseRepository[Job]):
         )
 
     async def mark_running(self, job_id: uuid.UUID) -> Job | None:
-        """Chuyển trạng thái job sang running."""
+        """Chuyển trạng thái job sang running và ghi nhận thời điểm started_at."""
         job = await self.get_by_id(job_id)
         if job is None:
             return None
-        return await self.update_fields(job, status=JobStatus.RUNNING.value)
+        return await self.update_fields(
+            job,
+            status=JobStatus.RUNNING.value,
+            started_at=datetime.now(timezone.utc),
+        )
 
     async def claim_queued_job(self, job_id: uuid.UUID) -> Job | None:
         """Nhận xử lý job nguyên tử (chỉ chuyển sang running nếu đang queued)."""
@@ -102,7 +106,10 @@ class JobRepository(BaseRepository[Job]):
                 Job.id == job_id,
                 Job.status == JobStatus.QUEUED.value,
             )
-            .values(status=JobStatus.RUNNING.value)
+            .values(
+                status=JobStatus.RUNNING.value,
+                started_at=datetime.now(timezone.utc),
+            )
             .returning(Job)
         )
         claimed = await self.session.scalar(stmt)
@@ -131,11 +138,12 @@ class JobRepository(BaseRepository[Job]):
         *,
         limit: int = 100,
     ) -> list[Job]:
-        """Tìm các job đang ở trạng thái running quá lâu để phục hồi/đánh dấu lỗi."""
+        """Tìm các job đang ở trạng thái running quá lâu dựa trên started_at (fallback created_at)."""
+        effective_start = func.coalesce(Job.started_at, Job.created_at)
         return await self.list(
             Job.status == JobStatus.RUNNING.value,
-            Job.created_at < older_than,
-            order_by=[Job.created_at.asc()],
+            effective_start < older_than,
+            order_by=[effective_start.asc()],
             limit=limit,
         )
 

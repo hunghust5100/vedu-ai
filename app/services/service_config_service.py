@@ -17,33 +17,12 @@ from app.schemas.service_config import (
     ServiceConfigUpdate,
     ServiceModelPatch,
 )
+from app.services.helpers import (
+    merge_config_dict as _merge_config_dict,
+    normalize_optional_text as _normalize_optional_text,
+    require_non_empty as _require_non_empty,
+)
 from app.services.interfaces import IServiceConfigService
-
-
-def _normalize_optional_text(value: str | None) -> str | None:
-    if value is None:
-        return None
-    cleaned = value.strip()
-    return cleaned or None
-
-
-def _require_non_empty(field_name: str, value: str | None) -> str:
-    if value is None or not value.strip():
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Trường '{field_name}' không được để trống",
-        )
-    return value.strip()
-
-
-def _merge_config_dict(base: dict[str, Any] | None, patch: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(base or {})
-    for key, value in patch.items():
-        if key == "pricing" and isinstance(merged.get("pricing"), dict) and isinstance(value, dict):
-            merged["pricing"] = {**merged["pricing"], **value}
-        else:
-            merged[key] = value
-    return merged
 
 
 class ServiceConfigService(IServiceConfigService):

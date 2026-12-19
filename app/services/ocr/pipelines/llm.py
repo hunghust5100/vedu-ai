@@ -1,11 +1,11 @@
-"""Pipeline OCR `llm`: ảnh các trang PDF → Vision LLM → JSON đề thi + cắt hình theo box_2d."""
+"""Pipeline OCR `llm`: PDF bytes trong RAM → Vision LLM → JSON đề thi + upload ảnh cắt lên S3."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from decimal import Decimal
 import json
-from pathlib import Path
+import math
 from typing import Any
 
 from app.models.enums import JobLogStatus
@@ -22,7 +22,7 @@ from app.services.ocr.output_schema import (
     nullable_fields,
     output_schema,
 )
-from app.services.ocr.pipelines.base import BaseOCRPipeline, OCRJobContext, write_raw_text
+from app.services.ocr.pipelines.base import BaseOCRPipeline, OCRJobContext
 from app.services.ocr.rich_text import content_to_blocks
 from app.services.ocr.validation import validate_exam_schema
 
@@ -32,11 +32,22 @@ class ContentError(ValueError):
 
 
 def split_pages(num_pages: int, max_per_call: int) -> list[range]:
-    """≤ max_per_call trang → 1 lần gọi; dài hơn → chia đôi (tối đa 2 lần)."""
-    if num_pages <= max_per_call or num_pages <= 1:
+    """Chia đều trang thành các chunk sao cho mỗi chunk tối đa `max_per_call` trang."""
+    if num_pages <= 0:
+        return []
+    limit = max(1, int(max_per_call))
+    if num_pages <= limit:
         return [range(0, num_pages)]
-    half = (num_pages + 1) // 2
-    return [range(0, half), range(half, num_pages)]
+    n_chunks = math.ceil(num_pages / limit)
+    base_size, remainder = divmod(num_pages, n_chunks)
+    chunks: list[range] = []
+    start = 0
+    for idx in range(n_chunks):
+        size = base_size + (1 if idx < remainder else 0)
+        end = start + size
+        chunks.append(range(start, end))
+        start = end
+    return chunks
 
 
 def chunk_prompt(num_pages: int, idx: range, part: int, parts: int) -> str:
@@ -47,6 +58,15 @@ def chunk_prompt(num_pages: int, idx: range, part: int, parts: int) -> str:
         return (
             f"Đề thi gồm {num_pages} trang, được gửi làm {parts} lần. Đây là lần {part}/{parts}: "
             f"trang {first}–{last}. Chỉ chép các trang này. Câu hỏi bị cắt ở cuối trang {last} "
+            "thì chép phần nhìn thấy, giữ đúng số câu."
+        )
+    if part < parts:
+        return (
+            f"Đề thi gồm {num_pages} trang, được gửi làm {parts} lần. Đây là lần {part}/{parts}: "
+            f"trang {first}–{last} (nối tiếp trang {first - 1}). Chỉ chép các trang này. "
+            "`meta` chỉ cần ghi những gì có trên các trang này (có thể để title rỗng). "
+            f"Nếu trang {first} bắt đầu giữa một phần / một câu đang dở thì vẫn ghi `section.label` "
+            f"và `number` của phần / câu đó như trên đề. Câu hỏi bị cắt ở cuối trang {last} "
             "thì chép phần nhìn thấy, giữ đúng số câu."
         )
     return (
@@ -60,12 +80,12 @@ def chunk_prompt(num_pages: int, idx: range, part: int, parts: int) -> str:
 
 async def place_images(
     exam: dict[str, Any],
-    pages: list[Path],
+    pages: list[bytes],
     ctx: OCRJobContext,
-) -> tuple[int, list[str]]:
-    """box_2d [ymin,xmin,ymax,xmax] 0–1000 + page → cắt ảnh, ghi src + source.bbox."""
+) -> tuple[int, list[dict[str, Any]]]:
+    """box_2d [ymin,xmin,ymax,xmax] 0–1000 + page → cắt ảnh trong RAM, upload S3, ghi src + source.bbox."""
     cropped = 0
-    saved_rel_paths: list[str] = []
+    uploaded_images: list[dict[str, Any]] = []
     for idx, img in enumerate(iter_image_blocks(exam), 1):
         page_raw = img.pop("page", None)
         box = img.pop("box_2d", None)
@@ -76,16 +96,22 @@ async def place_images(
             y0, x0, y1, x1 = (float(v) / 1000.0 for v in box)
             bbox = [round(x0, 4), round(y0, 4), round(x1, 4), round(y1, 4)]
             name = f"p{page:02d}_f{idx}.png"
-            await crop_image(pages[page - 1], bbox, ctx.images_dir / name)
+            png_bytes = await crop_image(pages[page - 1], bbox)
         except (TypeError, ValueError, IndexError):
             img.setdefault("src", "")
             continue
-        rel_src = f"{ctx.images_prefix}/{name}"
-        img["src"] = rel_src
+        object_key = ctx.storage.build_job_image_key(ctx.job_id, name)
+        uploaded = await ctx.storage.put_bytes(
+            object_key,
+            png_bytes,
+            content_type="image/png",
+            metadata={"job-id": ctx.job_id, "source-page": str(page)},
+        )
+        img["src"] = uploaded.object_key
         img["source"] = {"pages": [page], "bbox": bbox}
-        saved_rel_paths.append(rel_src)
+        uploaded_images.append(uploaded.to_dict())
         cropped += 1
-    return cropped, saved_rel_paths
+    return cropped, uploaded_images
 
 
 class LLMPipeline(BaseOCRPipeline):
@@ -149,6 +175,7 @@ class LLMPipeline(BaseOCRPipeline):
             system=system,
             prompt=chunk_prompt(len(items), idx, chunk_index, num_chunks),
             images=page_slice,
+            image_mime_type="image/png",
             labels=labels,
             thinking=ctx.thinking,
             temperature=ctx.params.get("temperature"),
@@ -181,12 +208,6 @@ class LLMPipeline(BaseOCRPipeline):
         for attempt in range(1, attempts + 1):
             resp = await self._request_chunk(ctx, llm, system, items, idx, chunk_index, num_chunks)
             tag = f"c{chunk_index}_a{attempt}"
-            await write_raw_text(ctx.raw_dir, f"response_{tag}.txt", resp.text)
-            await write_raw_text(
-                ctx.raw_dir,
-                f"response_{tag}_meta.json",
-                json.dumps(resp.raw, ensure_ascii=False, indent=2),
-            )
 
             totals["input_tokens"] += resp.usage.input_tokens
             totals["output_tokens"] += resp.usage.output_tokens
@@ -255,7 +276,7 @@ class LLMPipeline(BaseOCRPipeline):
 
     async def run(self, ctx: OCRJobContext) -> ServiceExecutionResult:
         dpi = int(ctx.params.get("dpi", 150))
-        pages = await render_pdf_pages(ctx.pdf_path, ctx.pages_dir, dpi=dpi)
+        pages = await render_pdf_pages(ctx.pdf_bytes, dpi=dpi)
         if not pages:
             raise ValueError("File PDF không có trang nào")
 
@@ -291,7 +312,7 @@ class LLMPipeline(BaseOCRPipeline):
             results.append(chunk_exam)
 
         exam = merge_exams(results) if len(results) > 1 else renumber(results[0])
-        cropped, image_rel_paths = await place_images(exam, pages, ctx)
+        cropped, uploaded_images = await place_images(exam, pages, ctx)
         schema_errors = validate_exam_schema(exam)
 
         total_cost = quantize_usd(totals["cost_usd"])
@@ -310,8 +331,9 @@ class LLMPipeline(BaseOCRPipeline):
             output={
                 "exam": exam,
                 "artifacts": {
-                    "images": image_rel_paths,
-                    "raw_dir": f"jobs/{ctx.job_id}/raw",
+                    "storage": "s3",
+                    "bucket": ctx.storage.bucket,
+                    "images": uploaded_images,
                 },
                 "schema_errors": schema_errors,
             },

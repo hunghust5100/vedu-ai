@@ -1,13 +1,13 @@
-"""OCRService: dịch vụ AI chuẩn hóa OCR đề thi (đăng ký vào SERVICE_REGISTRY với service_code='ocr')."""
+"""OCRService: dịch vụ AI chuẩn hóa OCR đề thi (Zero Local Disk, ảnh cắt upload thẳng lên S3)."""
 
 from __future__ import annotations
 
 from typing import Any
 import uuid
 
-from app.core.config import settings
+from app.core.storage import get_storage_client
 from app.services import BaseAIService, ServiceExecutionResult, register_service
-from app.services.ocr.media import resolve_input_pdf
+from app.services.ocr.media import resolve_input_pdf_bytes
 from app.services.ocr.pipelines import (
     BaseOCRPipeline,
     LLMPipeline,
@@ -48,19 +48,15 @@ class OCRService(BaseAIService):
         pipeline = resolve_ocr_pipeline(pipeline_type)
 
         job_id = str(config.get("job_id") or uuid.uuid4())
-        exam_id = str(job_input.get("exam_id") or job_input.get("filename") or job_id)
-        job_dir = settings.storage_dir / "jobs" / job_id
-        pdf_path = await resolve_input_pdf(job_input, job_dir)
+        filename, pdf_bytes = await resolve_input_pdf_bytes(job_input)
+        exam_id = str(job_input.get("exam_id") or filename or job_id)
 
         ctx = OCRJobContext(
             job_id=job_id,
             exam_id=exam_id,
-            pdf_path=pdf_path,
-            job_dir=job_dir,
-            images_dir=job_dir / "images",
-            images_prefix=f"jobs/{job_id}/images",
-            raw_dir=job_dir / "raw",
-            pages_dir=job_dir / "pages",
+            filename=filename,
+            pdf_bytes=pdf_bytes,
+            storage=get_storage_client(),
             runtime_config=config,
             params=dict(config.get("config") or {}),
             model=str(config.get("model") or ""),

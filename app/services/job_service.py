@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import AsyncSessionLocal
+from app.core.storage import get_storage_client
 from app.models.enums import JobLogStatus, JobStatus
 from app.models.job import Job
 from app.models.provider import Provider
@@ -27,21 +29,12 @@ from app.schemas.job import (
     ServiceRunRequest,
 )
 from app.services import SERVICE_REGISTRY
+from app.services.helpers import merge_config_dict as _merge_config_dict
 from app.services.interfaces import IJobService
 from app.workers.executor import JobExecutor
 from app.workers.queue import RedisQueueClient
 
-
-def _merge_config_dict(base: dict[str, Any] | None, patch: dict[str, Any] | None) -> dict[str, Any]:
-    merged = dict(base or {})
-    if not patch:
-        return merged
-    for key, value in patch.items():
-        if key == "pricing" and isinstance(merged.get("pricing"), dict) and isinstance(value, dict):
-            merged["pricing"] = {**merged["pricing"], **value}
-        else:
-            merged[key] = value
-    return merged
+logger = logging.getLogger(__name__)
 
 
 def _ensure_provider_ready(provider: Provider | None, provider_id: UUID, *, label: str) -> Provider:
@@ -321,7 +314,12 @@ class JobService(IJobService):
         logs = await self.log_repo.list_by_job_id(job_id, limit=limit)
         return [JobLogResponse.model_validate(log) for log in logs]
 
-    async def delete_job(self, job_id: UUID) -> None:
+    async def delete_job(
+        self,
+        job_id: UUID,
+        *,
+        delete_storage_objects: bool = False,
+    ) -> None:
         job = await self.job_repo.get_by_id(job_id)
         if job is None:
             raise HTTPException(
@@ -331,3 +329,12 @@ class JobService(IJobService):
         await self.log_repo.delete_by_job_id(job_id)
         await self.job_repo.delete(job)
         await self.session.commit()
+
+        if delete_storage_objects:
+            storage = get_storage_client()
+            if storage.is_configured():
+                prefix = storage.build_job_image_prefix(job_id)
+                try:
+                    await storage.delete_prefix(prefix)
+                except Exception as exc:
+                    logger.warning("Không thể xóa objects S3 dưới prefix '%s': %s", prefix, exc)

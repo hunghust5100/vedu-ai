@@ -1,4 +1,4 @@
-"""Adapter bất đồng bộ bọc SDK `llama-cloud` cho LlamaParse v2 và LlamaExtract v2."""
+"""Adapter bất đồng bộ bọc SDK `llama-cloud` cho LlamaParse v2 và LlamaExtract v2 (cache qua Redis)."""
 
 from __future__ import annotations
 
@@ -7,18 +7,22 @@ from collections.abc import Callable
 from decimal import Decimal
 import hashlib
 import json
-import os
-from pathlib import Path
+import logging
 import time
 from typing import Any
 
+from redis.asyncio import Redis
+
 from app.core.config import settings
+from app.core.redis import get_redis
 from app.providers.base import (
     ExtractResult,
     ParseResult,
     calculate_credit_cost_usd,
     quantize_credits,
 )
+
+logger = logging.getLogger(__name__)
 
 PARSE_EXPAND = ["markdown", "items", "usage"]
 
@@ -53,15 +57,36 @@ def _default_client_factory(
     return LlamaCloud(**kwargs)
 
 
-def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+async def _cache_get(redis_client: Redis | None, key: str) -> dict[str, Any] | None:
+    try:
+        client = redis_client or get_redis()
+        raw = await client.get(key)
+        if not raw:
+            return None
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception as exc:
+        logger.warning("Không thể đọc cache Redis '%s': %s", key, exc)
+        return None
+
+
+async def _cache_set(
+    redis_client: Redis | None,
+    key: str,
+    data: dict[str, Any],
+    ttl_seconds: int,
+) -> None:
+    if ttl_seconds <= 0:
+        return
+    try:
+        client = redis_client or get_redis()
+        await client.setex(key, ttl_seconds, json.dumps(data, ensure_ascii=False))
+    except Exception as exc:
+        logger.warning("Không thể ghi cache Redis '%s': %s", key, exc)
 
 
 class LlamaParseClient:
-    """Wrapper bất đồng bộ cho LlamaParse v2."""
+    """Wrapper bất đồng bộ cho LlamaParse v2 (không lưu ổ cứng local)."""
 
     def __init__(
         self,
@@ -69,13 +94,19 @@ class LlamaParseClient:
         api_key: str,
         base_url: str | None = None,
         pricing: dict[str, Any] | None = None,
-        cache_dir: Path | None = None,
+        redis_client: Redis | None = None,
+        cache_ttl_seconds: int | None = None,
         client_factory: Callable[..., Any] | None = None,
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/") if base_url else None
         self.pricing = dict(pricing or {})
-        self.cache_dir = cache_dir or (settings.storage_dir / "cache" / "parse")
+        self.redis_client = redis_client
+        self.cache_ttl_seconds = (
+            settings.llamacloud_cache_ttl_seconds
+            if cache_ttl_seconds is None
+            else int(cache_ttl_seconds)
+        )
         self._client_factory = client_factory or _default_client_factory
 
     def _estimate_credits(self, result: dict[str, Any], tier: str) -> Decimal:
@@ -95,8 +126,9 @@ class LlamaParseClient:
 
     async def parse(
         self,
-        pdf_path: Path,
+        pdf_bytes: bytes,
         *,
+        filename: str = "input.pdf",
         tier: str = "agentic",
         version: str = "latest",
         options: dict[str, Any] | None = None,
@@ -105,28 +137,29 @@ class LlamaParseClient:
         use_cache: bool = False,
     ) -> ParseResult:
         cfg: dict[str, Any] = {"tier": tier, "version": version, **(options or {})}
-        pdf_bytes = await asyncio.to_thread(Path(pdf_path).read_bytes)
         cache_key = hashlib.sha1(
             pdf_bytes + json.dumps(cfg, sort_keys=True).encode("utf-8")
         ).hexdigest()[:16]
-        cache_file = self.cache_dir / f"{cache_key}.json"
+        redis_key = f"ai:cache:llamaparse:{cache_key}"
 
         t0 = time.perf_counter()
-        if use_cache and cache_file.is_file():
-            result = json.loads(await asyncio.to_thread(cache_file.read_text, encoding="utf-8"))
-            cached = True
-        else:
+        result: dict[str, Any] | None = None
+        cached = False
+        if use_cache:
+            result = await _cache_get(self.redis_client, redis_key)
+            cached = result is not None
+
+        if result is None:
             result = await asyncio.to_thread(
                 self._call_sync,
-                Path(pdf_path).name,
+                filename,
                 pdf_bytes,
                 cfg,
                 timeout_s,
                 retries,
             )
-            cached = False
             if use_cache:
-                await asyncio.to_thread(_write_json_atomic, cache_file, result)
+                await _cache_set(self.redis_client, redis_key, result, self.cache_ttl_seconds)
 
         credits = self._estimate_credits(result, tier)
         cost_usd = calculate_credit_cost_usd(credits, self.pricing)
@@ -170,7 +203,7 @@ class LlamaParseClient:
 
 
 class LlamaExtractClient:
-    """Wrapper bất đồng bộ cho LlamaExtract v2 (upload, create, async poll)."""
+    """Wrapper bất đồng bộ cho LlamaExtract v2 (upload bytes, create, async poll, cache qua Redis)."""
 
     def __init__(
         self,
@@ -178,13 +211,19 @@ class LlamaExtractClient:
         api_key: str,
         base_url: str | None = None,
         pricing: dict[str, Any] | None = None,
-        cache_dir: Path | None = None,
+        redis_client: Redis | None = None,
+        cache_ttl_seconds: int | None = None,
         client_factory: Callable[..., Any] | None = None,
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/") if base_url else None
         self.pricing = dict(pricing or {})
-        self.cache_dir = cache_dir or (settings.storage_dir / "cache" / "llamaextract")
+        self.redis_client = redis_client
+        self.cache_ttl_seconds = (
+            settings.llamacloud_cache_ttl_seconds
+            if cache_ttl_seconds is None
+            else int(cache_ttl_seconds)
+        )
         self._client_factory = client_factory or _default_client_factory
 
     def _compute_credits(
@@ -233,8 +272,9 @@ class LlamaExtractClient:
 
     async def extract(
         self,
-        pdf_path: Path,
+        pdf_bytes: bytes,
         *,
+        filename: str = "input.pdf",
         data_schema: dict[str, Any],
         system_prompt: str,
         tier: str = "cost_effective",
@@ -252,9 +292,6 @@ class LlamaExtractClient:
         use_cache: bool = False,
         n_pages: int = 0,
     ) -> ExtractResult:
-        pdf_bytes = await asyncio.to_thread(Path(pdf_path).read_bytes)
-        pdf_name = Path(pdf_path).name
-
         conf: dict[str, Any] = {
             "data_schema": data_schema,
             "parse_tier": parse_tier,
@@ -272,13 +309,16 @@ class LlamaExtractClient:
         cache_hash = hashlib.sha1(
             pdf_bytes + json.dumps(conf, sort_keys=True, ensure_ascii=False).encode("utf-8")
         ).hexdigest()[:16]
-        cache_file = self.cache_dir / f"{tier}-{parse_tier}-{cache_hash}.json"
+        redis_key = f"ai:cache:llamaextract:{tier}:{parse_tier}:{cache_hash}"
 
         t0 = time.perf_counter()
-        if use_cache and cache_file.is_file():
-            raw_job = json.loads(await asyncio.to_thread(cache_file.read_text, encoding="utf-8"))
-            cached = True
-        else:
+        raw_job: dict[str, Any] | None = None
+        cached = False
+        if use_cache:
+            raw_job = await _cache_get(self.redis_client, redis_key)
+            cached = raw_job is not None
+
+        if raw_job is None:
             client = self._client_factory(
                 api_key=self.api_key,
                 base_url=self.base_url,
@@ -292,7 +332,7 @@ class LlamaExtractClient:
                 try:
                     file_obj = await asyncio.to_thread(
                         client.files.create,
-                        file=(pdf_name, pdf_bytes, "application/pdf"),
+                        file=(filename, pdf_bytes, "application/pdf"),
                         purpose="extract",
                     )
                     break
@@ -302,7 +342,7 @@ class LlamaExtractClient:
                         await asyncio.sleep(2**attempt)
             if file_obj is None:
                 raise RuntimeError(
-                    f"LlamaExtract upload '{pdf_name}' thất bại sau {upload_retries} lần: {last_err}"
+                    f"LlamaExtract upload '{filename}' thất bại sau {upload_retries} lần: {last_err}"
                 ) from last_err
 
             job = await asyncio.to_thread(
@@ -335,9 +375,8 @@ class LlamaExtractClient:
                 else dict(expanded)
             )
             raw_job["_fileId"] = file_obj.id
-            cached = False
             if use_cache:
-                await asyncio.to_thread(_write_json_atomic, cache_file, raw_job)
+                await _cache_set(self.redis_client, redis_key, raw_job, self.cache_ttl_seconds)
 
         extract_result = raw_job.get("extract_result")
         if not isinstance(extract_result, dict):

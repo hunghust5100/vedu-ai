@@ -4,15 +4,15 @@ services:
     container_name: ai-service-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: aiservice
-      POSTGRES_PASSWORD: aiservice
-      POSTGRES_DB: aiservice
+      POSTGRES_USER: ${POSTGRES_USER:-aiservice}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aiservice}
+      POSTGRES_DB: ${POSTGRES_DB:-aiservice}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U aiservice -d aiservice"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aiservice} -d ${POSTGRES_DB:-aiservice}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -31,6 +31,25 @@ services:
       timeout: 5s
       retries: 5
 
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-service-migrate
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://aiservice:aiservice@postgres:5432/aiservice}
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: .
@@ -41,16 +60,24 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql+psycopg://aiservice:aiservice@postgres:5432/aiservice
-      REDIS_URL: redis://redis:6379/0
-      STORAGE_DIR: /app/storage
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://aiservice:aiservice@postgres:5432/aiservice}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-exam-files}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_PATH_STYLE_ACCESS: ${S3_PATH_STYLE_ACCESS:-true}
+      S3_AUTO_CREATE_BUCKET: ${S3_AUTO_CREATE_BUCKET:-false}
+      S3_OCR_IMAGES_PREFIX: ${S3_OCR_IMAGES_PREFIX:-ocr-images}
     ports:
       - "8001:8001"
-    volumes:
-      - ./storage:/app/storage
+    read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 
@@ -65,14 +92,28 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql+psycopg://aiservice:aiservice@postgres:5432/aiservice
-      REDIS_URL: redis://redis:6379/0
-      STORAGE_DIR: /app/storage
-    volumes:
-      - ./storage:/app/storage
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://aiservice:aiservice@postgres:5432/aiservice}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-exam-files}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_PATH_STYLE_ACCESS: ${S3_PATH_STYLE_ACCESS:-true}
+      S3_AUTO_CREATE_BUCKET: ${S3_AUTO_CREATE_BUCKET:-false}
+      S3_OCR_IMAGES_PREFIX: ${S3_OCR_IMAGES_PREFIX:-ocr-images}
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, redis; assert redis.from_url(os.environ['REDIS_URL'], socket_connect_timeout=3).ping()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 

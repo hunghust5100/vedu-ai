@@ -11,25 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.provider import Provider
 from app.repositories import ProviderRepository, ServiceConfigRepository
 from app.schemas.provider import ProviderCreate, ProviderResponse, ProviderUpdate
+from app.services.helpers import normalize_optional_text as _normalize_optional_text
+from app.services.helpers import require_non_empty as _require_non_empty
 from app.services.interfaces import IProviderService
 
 KEY_HINT_NOT_SET = "not-set"
-
-
-def _normalize_optional_text(value: str | None) -> str | None:
-    if value is None:
-        return None
-    cleaned = value.strip()
-    return cleaned or None
-
-
-def _require_non_empty(field_name: str, value: str | None) -> str:
-    if value is None or not value.strip():
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Trường '{field_name}' không được để trống",
-        )
-    return value.strip()
 
 
 def _apply_api_key(provider: Provider, raw_key: str | None) -> None:

@@ -11,7 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
+from app.core.http import close_http_client
 from app.core.redis import close_redis, get_redis
+from app.core.storage import close_storage_client
 from app.services import SERVICE_REGISTRY
 import app.services.ocr  # noqa: F401 - Đăng ký OCRService vào SERVICE_REGISTRY
 from app.workers.executor import JobExecutor
@@ -44,6 +46,7 @@ class WorkerRunner:
         poll_timeout_seconds: int | None = None,
         retry_poll_interval_seconds: float | None = None,
         stale_job_timeout_seconds: int | None = None,
+        stale_recovery_interval_seconds: int | None = None,
     ) -> None:
         self.queue_client = queue_client
         self.session_factory = session_factory
@@ -68,6 +71,11 @@ class WorkerRunner:
             settings.worker_stale_job_timeout_seconds
             if stale_job_timeout_seconds is None
             else stale_job_timeout_seconds
+        )
+        self.stale_recovery_interval_seconds = (
+            settings.worker_stale_recovery_interval_seconds
+            if stale_recovery_interval_seconds is None
+            else stale_recovery_interval_seconds
         )
 
         self.executor = JobExecutor(
@@ -193,6 +201,23 @@ class WorkerRunner:
             except TimeoutError:
                 pass
 
+    async def _stale_job_recovery_loop(self) -> None:
+        interval = max(10, int(self.stale_recovery_interval_seconds))
+        while not self._stop_event.is_set():
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
+                break
+            except TimeoutError:
+                pass
+            try:
+                recovered = await self.executor.recover_stale_running_jobs(
+                    stale_after_seconds=self.stale_job_timeout_seconds,
+                )
+                if recovered:
+                    logger.warning("Đã thu hồi định kỳ %d job bị kẹt ở trạng thái running", recovered)
+            except Exception as exc:
+                logger.exception("Lỗi khi thu hồi stale running jobs: %s", exc)
+
     async def run(self) -> None:
         """Chạy đồng thời các vòng lặp worker cho tới khi nhận tín hiệu dừng."""
         await self.queue_client.ping()
@@ -215,6 +240,10 @@ class WorkerRunner:
             asyncio.create_task(self._webhook_loop(), name="webhook-loop"),
             asyncio.create_task(self._webhook_retry_promoter_loop(), name="webhook-retry-promoter"),
         ]
+        if self.stale_job_timeout_seconds > 0 and self.stale_recovery_interval_seconds > 0:
+            loops.append(
+                asyncio.create_task(self._stale_job_recovery_loop(), name="stale-job-recovery")
+            )
         try:
             await self._stop_event.wait()
         finally:
@@ -233,7 +262,6 @@ async def run_worker() -> None:
         level=logging.DEBUG if settings.debug else logging.INFO,
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
-    settings.storage_dir.mkdir(parents=True, exist_ok=True)
 
     redis_client = get_redis()
     queue_client = RedisQueueClient(redis_client)
@@ -249,6 +277,8 @@ async def run_worker() -> None:
     try:
         await runner.run()
     finally:
+        await close_http_client()
+        close_storage_client()
         await close_redis()
         await engine.dispose()
 
