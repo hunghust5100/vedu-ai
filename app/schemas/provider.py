@@ -8,7 +8,18 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.models.enums import ProviderType
 from app.models.provider import Provider
+
+_ALLOWED_PROVIDER_TYPES = {t.value for t in ProviderType}
+
+
+def _validate_provider_type(v: str) -> str:
+    cleaned = v.strip().lower()
+    if cleaned not in _ALLOWED_PROVIDER_TYPES:
+        allowed = ", ".join(sorted(_ALLOWED_PROVIDER_TYPES))
+        raise ValueError(f"Loại provider không hợp lệ. Chỉ chấp nhận: {allowed}")
+    return cleaned
 
 
 class ProviderCreate(BaseModel):
@@ -20,13 +31,18 @@ class ProviderCreate(BaseModel):
     extra_config: dict[str, Any] = Field(default_factory=dict)
     is_active: bool = True
 
-    @field_validator("code", "name", "provider_type")
+    @field_validator("code", "name")
     @classmethod
     def _strip_required(cls, v: str) -> str:
         cleaned = v.strip()
         if not cleaned:
             raise ValueError("Giá trị không được để trống")
         return cleaned
+
+    @field_validator("provider_type")
+    @classmethod
+    def _check_provider_type(cls, v: str) -> str:
+        return _validate_provider_type(v)
 
 
 class ProviderUpdate(BaseModel):
@@ -36,6 +52,13 @@ class ProviderUpdate(BaseModel):
     api_key: str | None = None
     extra_config: dict[str, Any] | None = None
     is_active: bool | None = None
+
+    @field_validator("provider_type")
+    @classmethod
+    def _check_provider_type(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return _validate_provider_type(v)
 
 
 class ProviderResponse(BaseModel):

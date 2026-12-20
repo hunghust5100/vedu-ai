@@ -512,9 +512,70 @@
       .join("");
   }
 
+  const PROVIDER_TYPE_LABELS = {
+    gemini: "Google Gemini (gemini)",
+    openai_compatible: "OpenAI-compatible / OpenRouter / vLLM",
+    llamacloud: "LlamaCloud (llamacloud)",
+  };
+
+  const PROVIDER_BASE_URL_HINTS = {
+    gemini: "Để trống dùng mặc định (generativelanguage.googleapis.com/v1beta)",
+    openai_compatible: "Mặc định: api.openai.com/v1 (OpenRouter: https://openrouter.ai/api/v1)",
+    llamacloud: "Để trống cho US, hoặc https://api.cloud.eu.llamaindex.ai cho EU",
+  };
+
+  const PIPELINE_LABELS = {
+    llm: "Vision LLM trực tiếp (llm)",
+    llama_parse: "LlamaParse + LLM (llama_parse)",
+    llama_extract: "LlamaExtract (llama_extract)",
+  };
+
+  const THINKING_LABELS = {
+    0: "Tắt (0)",
+    minimal: "Tối thiểu (minimal)",
+    low: "Thấp (low)",
+    medium: "Trung bình (medium)",
+    high: "Cao (high)",
+  };
+
+  const LLAMA_TIER_LABELS = {
+    fast: "Nhanh (fast)",
+    cost_effective: "Tiết kiệm (cost_effective)",
+    agentic: "Agentic (agentic)",
+    turbo: "Turbo (turbo)",
+    agentic_plus: "Agentic Plus (agentic_plus)",
+  };
+
+  const LLAMA_TARGET_LABELS = {
+    per_doc: "Toàn bộ tài liệu (per_doc)",
+    per_page: "Từng trang (per_page)",
+  };
+
+  function serviceOptionLabel(code) {
+    const meta = (UI_META.service_catalog_meta || {})[code];
+    return meta?.display_name ? `${code} — ${meta.display_name}` : code;
+  }
+
+  function safeParseJsonObject(raw) {
+    try {
+      const parsed = JSON.parse((raw || "").trim() || "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return null;
+    }
+  }
+
   function openProviderModal(existing = null) {
     const isEdit = Boolean(existing);
-    const providerTypes = knownProviderTypes();
+    const providerTypes = Array.from(
+      new Set([
+        ...(UI_META.provider_types || ["gemini", "openai_compatible", "llamacloud"]),
+        ...(existing?.provider_type ? [existing.provider_type] : []),
+      ])
+    );
+    const initialType = existing?.provider_type || providerTypes[0] || "gemini";
+    const initialExtra = existing?.extra_config || {};
+
     openModal({
       title: isEdit ? `Cập nhật Provider: ${existing.code}` : "Thêm nhà cung cấp AI",
       bodyHtml: `
@@ -532,14 +593,18 @@
           <div class="form-row">
             <label class="field">
               <span>Loại provider</span>
-              <input type="text" id="pf-type" class="input-mono" list="provider-type-options" value="${escapeHtml(existing?.provider_type || providerTypes[0] || "")}" required />
-              <datalist id="provider-type-options">
-                ${providerTypes.map((t) => `<option value="${escapeHtml(t)}"></option>`).join("")}
-              </datalist>
+              <select id="pf-type" required>
+                ${providerTypes
+                  .map(
+                    (t) =>
+                      `<option value="${escapeHtml(t)}" ${t === initialType ? "selected" : ""}>${escapeHtml(PROVIDER_TYPE_LABELS[t] || t)}</option>`
+                  )
+                  .join("")}
+              </select>
             </label>
             <label class="field">
               <span>Base URL</span>
-              <input type="text" id="pf-base-url" class="input-mono" value="${escapeHtml(existing?.base_url || "")}" placeholder="https://..." />
+              <input type="text" id="pf-base-url" class="input-mono" value="${escapeHtml(existing?.base_url || "")}" placeholder="${escapeHtml(PROVIDER_BASE_URL_HINTS[initialType] || "https://...")}" />
             </label>
           </div>
           <label class="field">
@@ -551,9 +616,13 @@
               ? `<label class="checkbox-inline"><input type="checkbox" id="pf-clear-key" /><span>Xóa API Key đang lưu</span></label>`
               : ""
           }
+          <label class="checkbox-inline ${initialType === "openai_compatible" ? "" : "hidden"}" id="pf-openai-schema-row">
+            <input type="checkbox" id="pf-use-json-schema" ${initialExtra.use_json_schema_format ? "checked" : ""} />
+            <span>Strict JSON Schema (<code>use_json_schema_format</code>)</span>
+          </label>
           <label class="field">
             <span>Extra Config (JSON)</span>
-            <textarea id="pf-extra-config" class="code-editor" rows="4">${escapeHtml(JSON.stringify(existing?.extra_config || {}, null, 2))}</textarea>
+            <textarea id="pf-extra-config" class="code-editor" rows="4">${escapeHtml(JSON.stringify(initialExtra, null, 2))}</textarea>
           </label>
           <label class="checkbox-inline">
             <input type="checkbox" id="pf-active" ${existing ? (existing.is_active ? "checked" : "") : "checked"} />
@@ -566,15 +635,42 @@
         <button type="submit" form="provider-form" class="btn btn-primary">${isEdit ? "Lưu thay đổi" : "Tạo mới"}</button>
       `,
       onMount: () => {
+        const typeEl = document.getElementById("pf-type");
+        const baseUrlEl = document.getElementById("pf-base-url");
+        const schemaRow = document.getElementById("pf-openai-schema-row");
+        const schemaChk = document.getElementById("pf-use-json-schema");
+        const extraEl = document.getElementById("pf-extra-config");
+
+        const syncProviderTypeUI = () => {
+          const t = typeEl.value;
+          baseUrlEl.placeholder = PROVIDER_BASE_URL_HINTS[t] || "https://...";
+          schemaRow.classList.toggle("hidden", t !== "openai_compatible");
+        };
+
+        typeEl?.addEventListener("change", syncProviderTypeUI);
+        schemaChk?.addEventListener("change", () => {
+          const obj = safeParseJsonObject(extraEl.value);
+          if (obj === null) return;
+          if (schemaChk.checked) obj.use_json_schema_format = true;
+          else delete obj.use_json_schema_format;
+          extraEl.value = JSON.stringify(obj, null, 2);
+        });
+        extraEl?.addEventListener("input", () => {
+          const obj = safeParseJsonObject(extraEl.value);
+          if (obj !== null) schemaChk.checked = Boolean(obj.use_json_schema_format);
+        });
+
         document.getElementById("pf-cancel")?.addEventListener("click", closeModal);
         document.getElementById("provider-form")?.addEventListener("submit", async (e) => {
           e.preventDefault();
-          let extraConfig = {};
-          try {
-            extraConfig = JSON.parse(document.getElementById("pf-extra-config").value.trim() || "{}");
-          } catch {
+          const extraConfig = safeParseJsonObject(extraEl.value);
+          if (extraConfig === null) {
             showToast("Extra Config không phải JSON hợp lệ", "error");
             return;
+          }
+          if (typeEl.value === "openai_compatible") {
+            if (schemaChk.checked) extraConfig.use_json_schema_format = true;
+            else delete extraConfig.use_json_schema_format;
           }
 
           const rawKey = document.getElementById("pf-api-key").value;
@@ -584,8 +680,8 @@
             if (isEdit) {
               const payload = {
                 name: document.getElementById("pf-name").value.trim(),
-                provider_type: document.getElementById("pf-type").value.trim(),
-                base_url: document.getElementById("pf-base-url").value.trim() || null,
+                provider_type: typeEl.value.trim(),
+                base_url: baseUrlEl.value.trim() || null,
                 extra_config: extraConfig,
                 is_active: document.getElementById("pf-active").checked,
               };
@@ -600,8 +696,8 @@
               const payload = {
                 code: document.getElementById("pf-code").value.trim(),
                 name: document.getElementById("pf-name").value.trim(),
-                provider_type: document.getElementById("pf-type").value.trim(),
-                base_url: document.getElementById("pf-base-url").value.trim() || null,
+                provider_type: typeEl.value.trim(),
+                base_url: baseUrlEl.value.trim() || null,
                 api_key: rawKey.trim() || null,
                 extra_config: extraConfig,
                 is_active: document.getElementById("pf-active").checked,
@@ -727,9 +823,28 @@
 
   function openConfigModal(existing = null) {
     const isEdit = Boolean(existing);
-    const services = knownServiceCodes();
-    const pipelines = knownPipelineTypes();
+    const registeredServices = UI_META.registered_services || ["ocr"];
+    const serviceOptions = Array.from(
+      new Set([...registeredServices, ...(existing?.service_code ? [existing.service_code] : [])])
+    );
+    const initialService = existing?.service_code || serviceOptions[0] || "ocr";
+
+    const rawPipelines = UI_META.pipeline_types || ["llm", "llama_parse", "llama_extract"];
+    const pipelineOptions = Array.from(
+      new Set([...rawPipelines, ...(existing?.pipeline_type ? [existing.pipeline_type] : [])])
+    );
+    const initialPipeline = existing?.pipeline_type || pipelineOptions[0] || "llm";
     const tiers = knownQualityTiers();
+    const pipelineProviderMap = UI_META.pipeline_provider_types || {
+      llm: ["gemini", "openai_compatible"],
+      llama_parse: ["gemini", "openai_compatible"],
+      llama_extract: ["llamacloud"],
+    };
+    const thinkingLevels = UI_META.thinking_levels || ["0", "minimal", "low", "medium", "high"];
+    const parseTiers = UI_META.llama_parse_tiers || ["fast", "cost_effective", "agentic", "agentic_plus"];
+    const extractTiers = UI_META.llama_extract_tiers || ["cost_effective", "agentic", "turbo", "agentic_plus"];
+    const extractTargets = UI_META.llama_extract_targets || ["per_doc", "per_page"];
+    const initialCfg = existing?.config && typeof existing.config === "object" ? existing.config : {};
 
     openModal({
       title: isEdit ? `Sửa cấu hình: ${existing.service_code}/${existing.code}` : "Thêm cấu hình dịch vụ",
@@ -774,10 +889,14 @@
           <div class="form-row">
             <label class="field">
               <span>Dịch vụ</span>
-              <input type="text" id="cf-service-code" class="input-mono" list="service-code-options" value="${escapeHtml(existing?.service_code || services[0] || "")}" ${isEdit ? "disabled" : "required"} />
-              <datalist id="service-code-options">
-                ${services.map((s) => `<option value="${escapeHtml(s)}"></option>`).join("")}
-              </datalist>
+              <select id="cf-service-code" ${isEdit ? "disabled" : "required"}>
+                ${serviceOptions
+                  .map(
+                    (s) =>
+                      `<option value="${escapeHtml(s)}" ${s === initialService ? "selected" : ""}>${escapeHtml(serviceOptionLabel(s))}</option>`
+                  )
+                  .join("")}
+              </select>
             </label>
             <label class="field">
               <span>Mã preset</span>
@@ -791,33 +910,31 @@
             </label>
             <label class="field">
               <span>Pipeline Type</span>
-              <input type="text" id="cf-pipeline" class="input-mono" list="pipeline-options" value="${escapeHtml(existing?.pipeline_type || pipelines[0] || "")}" required />
-              <datalist id="pipeline-options">
-                ${pipelines.map((p) => `<option value="${escapeHtml(p)}"></option>`).join("")}
-              </datalist>
+              <select id="cf-pipeline" required>
+                ${pipelineOptions
+                  .map(
+                    (p) =>
+                      `<option value="${escapeHtml(p)}" ${p === initialPipeline ? "selected" : ""}>${escapeHtml(PIPELINE_LABELS[p] || p)}</option>`
+                  )
+                  .join("")}
+              </select>
             </label>
           </div>
           <div class="form-row">
             <label class="field">
               <span>Provider</span>
-              <select id="cf-provider-id" required>
-                ${state.providers
-                  .map(
-                    (p) =>
-                      `<option value="${escapeHtml(p.id)}" ${existing?.provider_id === p.id ? "selected" : ""}>${escapeHtml(p.name)} (${escapeHtml(p.code)})</option>`
-                  )
-                  .join("")}
-              </select>
+              <select id="cf-provider-id" required></select>
+              <span class="field-hint-warn hidden" id="cf-provider-warn"></span>
             </label>
             <label class="field">
-              <span>Model</span>
-              <input type="text" id="cf-model" class="input-mono" value="${escapeHtml(existing?.model || "")}" required />
+              <span id="cf-model-label">Model</span>
+              <div id="cf-model-wrap"></div>
             </label>
           </div>
           <div class="form-row">
             <label class="field">
               <span>Thinking mặc định</span>
-              <input type="text" id="cf-thinking" class="input-mono" value="${escapeHtml(existing?.default_thinking || "")}" placeholder="minimal / low / medium / high / 0" />
+              <select id="cf-thinking"></select>
             </label>
             <div class="checkbox-group-row">
               <label class="checkbox-inline">
@@ -830,9 +947,12 @@
               </label>
             </div>
           </div>
+
+          <div class="form-row hidden" id="cf-pipeline-extra"></div>
+
           <label class="field">
             <span>Config (JSON)</span>
-            <textarea id="cf-config" class="code-editor" rows="8">${escapeHtml(JSON.stringify(existing?.config || {}, null, 2))}</textarea>
+            <textarea id="cf-config" class="code-editor" rows="7">${escapeHtml(JSON.stringify(initialCfg, null, 2))}</textarea>
           </label>
         </form>
       `,
@@ -841,15 +961,267 @@
         <button type="submit" form="config-form" class="btn btn-primary">${isEdit ? "Lưu thay đổi" : "Tạo cấu hình"}</button>
       `,
       onMount: () => {
+        const svcEl = document.getElementById("cf-service-code");
+        const pipeEl = document.getElementById("cf-pipeline");
+        const provEl = document.getElementById("cf-provider-id");
+        const provWarn = document.getElementById("cf-provider-warn");
+        const modelLabel = document.getElementById("cf-model-label");
+        const modelWrap = document.getElementById("cf-model-wrap");
+        const thinkEl = document.getElementById("cf-thinking");
+        const extraWrap = document.getElementById("cf-pipeline-extra");
+        const cfgTextarea = document.getElementById("cf-config");
+
+        let lastModelValue = existing?.model || "";
+        let lastThinkingValue = existing?.default_thinking || "";
+        let lastProviderId = existing?.provider_id || "";
+
+        const syncProviderOptions = () => {
+          const pipe = pipeEl.value;
+          const allowedTypes = pipelineProviderMap[pipe] || null;
+          const currentSelected = provEl.value || lastProviderId;
+          const matched = allowedTypes
+            ? state.providers.filter((p) => allowedTypes.includes(p.provider_type))
+            : state.providers;
+
+          if (!matched.length) {
+            provEl.innerHTML = `<option value="">— Chưa có provider tương thích —</option>`;
+            provEl.disabled = true;
+            const need = (allowedTypes || []).join(" / ");
+            provWarn.textContent = `Cần thêm provider loại: ${need} ở mục Nhà cung cấp AI.`;
+            provWarn.classList.remove("hidden");
+            return null;
+          }
+
+          provEl.disabled = false;
+          provWarn.classList.add("hidden");
+          provEl.innerHTML = matched
+            .map(
+              (p) =>
+                `<option value="${escapeHtml(p.id)}" ${p.id === currentSelected ? "selected" : ""}>${escapeHtml(p.name)} (${escapeHtml(p.provider_type)})${p.is_active ? "" : " [tắt]"}</option>`
+            )
+            .join("");
+          lastProviderId = provEl.value;
+          return matched.find((p) => p.id === provEl.value) || matched[0];
+        };
+
+        const syncModelControl = (selectedProvider) => {
+          const existingInput = document.getElementById("cf-model");
+          if (existingInput) lastModelValue = existingInput.value;
+
+          if (pipeEl.value === "llama_extract") {
+            modelLabel.textContent = "Extract Tier (model)";
+            const opts = Array.from(
+              new Set([...extractTiers, ...(lastModelValue && extractTiers.includes(lastModelValue) ? [lastModelValue] : [])])
+            );
+            const fallbackExtra =
+              lastModelValue && !opts.includes(lastModelValue)
+                ? `<option value="${escapeHtml(lastModelValue)}" selected>${escapeHtml(lastModelValue)}</option>`
+                : "";
+            const chosen = opts.includes(lastModelValue) ? lastModelValue : opts[0] || "cost_effective";
+            modelWrap.innerHTML = `
+              <select id="cf-model" required>
+                ${opts
+                  .map(
+                    (t) =>
+                      `<option value="${escapeHtml(t)}" ${!fallbackExtra && t === chosen ? "selected" : ""}>${escapeHtml(LLAMA_TIER_LABELS[t] || t)}</option>`
+                  )
+                  .join("")}
+                ${fallbackExtra}
+              </select>
+            `;
+            lastModelValue = document.getElementById("cf-model").value;
+            return;
+          }
+
+          modelLabel.textContent = "Model";
+          const placeholder =
+            selectedProvider?.provider_type === "openai_compatible"
+              ? "VD: gpt-4.1-mini"
+              : "VD: gemini-2.5-flash";
+          const safeVal = extractTiers.includes(lastModelValue) && !isEdit ? "" : lastModelValue;
+          modelWrap.innerHTML = `<input type="text" id="cf-model" class="input-mono" value="${escapeHtml(safeVal)}" placeholder="${escapeHtml(placeholder)}" required />`;
+        };
+
+        const syncThinkingControl = (selectedProvider) => {
+          if (pipeEl.value === "llama_extract") {
+            thinkEl.innerHTML = `<option value="">Không áp dụng</option>`;
+            thinkEl.value = "";
+            thinkEl.disabled = true;
+            return;
+          }
+          thinkEl.disabled = false;
+          const isOpenAI = selectedProvider?.provider_type === "openai_compatible";
+          const allowed = thinkingLevels.filter((lvl) => !(isOpenAI && lvl === "0" && lastThinkingValue !== "0"));
+          const hasCustom = lastThinkingValue && !allowed.includes(lastThinkingValue);
+          thinkEl.innerHTML = `
+            <option value="">Mặc định của model</option>
+            ${allowed
+              .map(
+                (lvl) =>
+                  `<option value="${escapeHtml(lvl)}" ${lastThinkingValue === lvl ? "selected" : ""}>${escapeHtml(THINKING_LABELS[lvl] || lvl)}</option>`
+              )
+              .join("")}
+            ${hasCustom ? `<option value="${escapeHtml(lastThinkingValue)}" selected>${escapeHtml(lastThinkingValue)}</option>` : ""}
+          `;
+        };
+
+        const writePipelineExtraToJson = () => {
+          const obj = safeParseJsonObject(cfgTextarea.value);
+          if (obj === null) return;
+          const parseProvEl = document.getElementById("cf-parse-provider-id");
+          const parseTierEl = document.getElementById("cf-parse-tier");
+          const targetEl = document.getElementById("cf-extraction-target");
+
+          if (pipeEl.value === "llama_parse") {
+            if (parseProvEl && parseProvEl.value) obj.parse_provider_id = parseProvEl.value;
+            else delete obj.parse_provider_id;
+            if (parseTierEl && parseTierEl.value) obj.parse_tier = parseTierEl.value;
+          } else if (pipeEl.value === "llama_extract") {
+            delete obj.parse_provider_id;
+            if (parseTierEl && parseTierEl.value) obj.parse_tier = parseTierEl.value;
+            if (targetEl && targetEl.value) obj.extraction_target = targetEl.value;
+          }
+          cfgTextarea.value = JSON.stringify(obj, null, 2);
+        };
+
+        const syncPipelineExtraControls = () => {
+          const pipe = pipeEl.value;
+          const curCfg = safeParseJsonObject(cfgTextarea.value) || {};
+
+          if (pipe === "llama_parse") {
+            const llamaProviders = state.providers.filter((p) => p.provider_type === "llamacloud");
+            const curParsePid = curCfg.parse_provider_id || "";
+            const curParseTier = curCfg.parse_tier || "agentic";
+            const tierOpts = Array.from(new Set([...parseTiers, curParseTier]));
+            extraWrap.classList.remove("hidden");
+            extraWrap.innerHTML = `
+              <label class="field">
+                <span>Provider LlamaParse</span>
+                <select id="cf-parse-provider-id" ${llamaProviders.length ? "" : "disabled"}>
+                  ${
+                    llamaProviders.length
+                      ? `<option value="">— Chọn provider llamacloud —</option>` +
+                        llamaProviders
+                          .map(
+                            (p) =>
+                              `<option value="${escapeHtml(p.id)}" ${p.id === curParsePid ? "selected" : ""}>${escapeHtml(p.name)} (${escapeHtml(p.code)})${p.is_active ? "" : " [tắt]"}</option>`
+                          )
+                          .join("")
+                      : `<option value="">Chưa có provider llamacloud</option>`
+                  }
+                </select>
+                ${
+                  llamaProviders.length
+                    ? ""
+                    : `<span class="field-hint-warn">Thêm provider loại llamacloud để dùng LlamaParse.</span>`
+                }
+              </label>
+              <label class="field">
+                <span>Parse Tier</span>
+                <select id="cf-parse-tier">
+                  ${tierOpts
+                    .map(
+                      (t) =>
+                        `<option value="${escapeHtml(t)}" ${t === curParseTier ? "selected" : ""}>${escapeHtml(LLAMA_TIER_LABELS[t] || t)}</option>`
+                    )
+                    .join("")}
+                </select>
+              </label>
+            `;
+            document.getElementById("cf-parse-provider-id")?.addEventListener("change", writePipelineExtraToJson);
+            document.getElementById("cf-parse-tier")?.addEventListener("change", writePipelineExtraToJson);
+            return;
+          }
+
+          if (pipe === "llama_extract") {
+            const curParseTier = curCfg.parse_tier || "cost_effective";
+            const curTarget = curCfg.extraction_target || "per_doc";
+            const tierOpts = Array.from(new Set([...parseTiers, curParseTier]));
+            const targetOpts = Array.from(new Set([...extractTargets, curTarget]));
+            extraWrap.classList.remove("hidden");
+            extraWrap.innerHTML = `
+              <label class="field">
+                <span>Parse Tier</span>
+                <select id="cf-parse-tier">
+                  ${tierOpts
+                    .map(
+                      (t) =>
+                        `<option value="${escapeHtml(t)}" ${t === curParseTier ? "selected" : ""}>${escapeHtml(LLAMA_TIER_LABELS[t] || t)}</option>`
+                    )
+                    .join("")}
+                </select>
+              </label>
+              <label class="field">
+                <span>Extraction Target</span>
+                <select id="cf-extraction-target">
+                  ${targetOpts
+                    .map(
+                      (t) =>
+                        `<option value="${escapeHtml(t)}" ${t === curTarget ? "selected" : ""}>${escapeHtml(LLAMA_TARGET_LABELS[t] || t)}</option>`
+                    )
+                    .join("")}
+                </select>
+              </label>
+            `;
+            document.getElementById("cf-parse-tier")?.addEventListener("change", writePipelineExtraToJson);
+            document.getElementById("cf-extraction-target")?.addEventListener("change", writePipelineExtraToJson);
+            return;
+          }
+
+          extraWrap.classList.add("hidden");
+          extraWrap.innerHTML = "";
+        };
+
+        const syncAllConfigControls = () => {
+          const selectedProvider = syncProviderOptions();
+          syncModelControl(selectedProvider);
+          syncThinkingControl(selectedProvider);
+          syncPipelineExtraControls();
+        };
+
+        syncAllConfigControls();
+
+        pipeEl.addEventListener("change", () => {
+          syncAllConfigControls();
+        });
+        provEl.addEventListener("change", () => {
+          lastProviderId = provEl.value;
+          const selectedProvider = state.providers.find((p) => p.id === provEl.value) || null;
+          const curModelEl = document.getElementById("cf-model");
+          if (curModelEl && pipeEl.value !== "llama_extract") {
+            curModelEl.placeholder =
+              selectedProvider?.provider_type === "openai_compatible"
+                ? "VD: gpt-4.1-mini"
+                : "VD: gemini-2.5-flash";
+          }
+          syncThinkingControl(selectedProvider);
+        });
+        thinkEl.addEventListener("change", () => {
+          lastThinkingValue = thinkEl.value;
+        });
+
         document.getElementById("cf-cancel")?.addEventListener("click", closeModal);
         document.getElementById("config-form")?.addEventListener("submit", async (e) => {
           e.preventDefault();
-          let cfgObj = {};
-          try {
-            cfgObj = JSON.parse(document.getElementById("cf-config").value.trim() || "{}");
-          } catch {
+          if (provEl.disabled || !provEl.value) {
+            showToast("Vui lòng thêm provider tương thích trước khi lưu", "error");
+            return;
+          }
+          const cfgObj = safeParseJsonObject(cfgTextarea.value);
+          if (cfgObj === null) {
             showToast("Trường Config không phải JSON hợp lệ", "error");
             return;
+          }
+
+          const parseProvEl = document.getElementById("cf-parse-provider-id");
+          const parseTierEl = document.getElementById("cf-parse-tier");
+          const targetEl = document.getElementById("cf-extraction-target");
+          if (pipeEl.value === "llama_parse") {
+            if (parseProvEl?.value) cfgObj.parse_provider_id = parseProvEl.value;
+            if (parseTierEl?.value) cfgObj.parse_tier = parseTierEl.value;
+          } else if (pipeEl.value === "llama_extract") {
+            if (parseTierEl?.value) cfgObj.parse_tier = parseTierEl.value;
+            if (targetEl?.value) cfgObj.extraction_target = targetEl.value;
           }
 
           const orderRaw = Number.parseInt(document.getElementById("cf-display-order").value, 10);
@@ -862,10 +1234,10 @@
             tier: document.getElementById("cf-tier").value || null,
             expose_to_client: document.getElementById("cf-expose-to-client").checked,
             display_order: displayOrder,
-            pipeline_type: document.getElementById("cf-pipeline").value.trim(),
-            provider_id: document.getElementById("cf-provider-id").value,
+            pipeline_type: pipeEl.value.trim(),
+            provider_id: provEl.value,
             model: document.getElementById("cf-model").value.trim(),
-            default_thinking: document.getElementById("cf-thinking").value.trim() || null,
+            default_thinking: thinkEl.disabled ? null : thinkEl.value.trim() || null,
             is_default: document.getElementById("cf-is-default").checked,
             is_active: document.getElementById("cf-is-active").checked,
             config: cfgObj,
@@ -879,7 +1251,7 @@
               await apiFetch("/service-configs", {
                 method: "POST",
                 body: {
-                  service_code: document.getElementById("cf-service-code").value.trim(),
+                  service_code: svcEl.value.trim(),
                   code: document.getElementById("cf-code").value.trim(),
                   ...basePayload,
                 },
@@ -936,18 +1308,28 @@
     const isEdit = Boolean(existing);
     const defaultEvents = UI_META.webhook_events || ["job.completed", "job.failed"];
     const currentEvents = new Set(existing ? existing.events : defaultEvents);
-    const services = knownServiceCodes();
+    const services = Array.from(
+      new Set([
+        ...(UI_META.registered_services || []),
+        ...(existing?.service_code ? [existing.service_code] : []),
+      ])
+    );
 
     openModal({
       title: isEdit ? "Cập nhật Webhook" : "Thêm Webhook",
       bodyHtml: `
         <form id="webhook-form" class="form-stack modal-form">
           <label class="field">
-            <span>Phạm vi dịch vụ (để trống = toàn cục)</span>
-            <input type="text" id="wf-service-code" class="input-mono" list="wh-service-options" value="${escapeHtml(existing?.service_code || "")}" />
-            <datalist id="wh-service-options">
-              ${services.map((s) => `<option value="${escapeHtml(s)}"></option>`).join("")}
-            </datalist>
+            <span>Phạm vi dịch vụ</span>
+            <select id="wf-service-code">
+              <option value="">Toàn cục (tất cả dịch vụ)</option>
+              ${services
+                .map(
+                  (s) =>
+                    `<option value="${escapeHtml(s)}" ${existing?.service_code === s ? "selected" : ""}>${escapeHtml(serviceOptionLabel(s))}</option>`
+                )
+                .join("")}
+            </select>
           </label>
           <label class="field">
             <span>Callback URL</span>

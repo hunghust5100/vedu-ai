@@ -9,6 +9,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.enums import ProviderType
 from app.models.provider import Provider
 from app.models.service_config import ServiceConfig
 from app.repositories import JobRepository, ProviderRepository, ServiceConfigRepository
@@ -26,6 +27,13 @@ from app.services.helpers import (
     require_non_empty as _require_non_empty,
 )
 from app.services.interfaces import IServiceConfigService
+
+OCR_PIPELINE_PROVIDER_TYPES: dict[str, set[str]] = {
+    "llm": {ProviderType.GEMINI.value, ProviderType.OPENAI_COMPATIBLE.value},
+    "llama_parse": {ProviderType.GEMINI.value, ProviderType.OPENAI_COMPATIBLE.value},
+    "parse_llm": {ProviderType.GEMINI.value, ProviderType.OPENAI_COMPATIBLE.value},
+    "llama_extract": {ProviderType.LLAMACLOUD.value},
+}
 
 
 class ServiceConfigService(IServiceConfigService):
@@ -46,10 +54,10 @@ class ServiceConfigService(IServiceConfigService):
             )
         return provider
 
-    async def _validate_config_refs(self, config_dict: dict[str, Any]) -> None:
+    async def _validate_config_refs(self, config_dict: dict[str, Any]) -> Provider | None:
         raw_parse_pid = config_dict.get("parse_provider_id")
         if raw_parse_pid is None or str(raw_parse_pid).strip() == "":
-            return
+            return None
         try:
             parse_pid = UUID(str(raw_parse_pid).strip())
         except ValueError as exc:
@@ -57,7 +65,49 @@ class ServiceConfigService(IServiceConfigService):
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Trường 'config.parse_provider_id' phải là UUID hợp lệ",
             ) from exc
-        await self._ensure_provider_exists(parse_pid, label="config.parse_provider_id")
+        return await self._ensure_provider_exists(parse_pid, label="config.parse_provider_id")
+
+    async def _validate_pipeline_and_provider(
+        self,
+        *,
+        service_code: str,
+        pipeline_type: str,
+        provider: Provider,
+        config_dict: dict[str, Any],
+    ) -> None:
+        parse_provider = await self._validate_config_refs(config_dict)
+        if service_code.strip().lower() != "ocr":
+            return
+
+        pipeline_key = pipeline_type.strip().lower()
+        allowed_types = OCR_PIPELINE_PROVIDER_TYPES.get(pipeline_key)
+        if allowed_types is None:
+            supported = ", ".join(sorted(OCR_PIPELINE_PROVIDER_TYPES))
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Pipeline '{pipeline_type}' không hợp lệ cho dịch vụ 'ocr'. Hỗ trợ: {supported}",
+            )
+        if provider.provider_type not in allowed_types:
+            expected = ", ".join(sorted(allowed_types))
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    f"Provider '{provider.code}' (loại '{provider.provider_type}') không tương thích với "
+                    f"pipeline '{pipeline_type}'. Cần loại: {expected}"
+                ),
+            )
+        if (
+            pipeline_key in {"llama_parse", "parse_llm"}
+            and parse_provider is not None
+            and parse_provider.provider_type != ProviderType.LLAMACLOUD.value
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    f"Provider LlamaParse '{parse_provider.code}' phải thuộc loại "
+                    f"'{ProviderType.LLAMACLOUD.value}'"
+                ),
+            )
 
     async def _attach_providers(
         self,
@@ -117,7 +167,12 @@ class ServiceConfigService(IServiceConfigService):
 
         provider = await self._ensure_provider_exists(payload.provider_id)
         config_dict = dict(payload.config or {})
-        await self._validate_config_refs(config_dict)
+        await self._validate_pipeline_and_provider(
+            service_code=payload.service_code,
+            pipeline_type=payload.pipeline_type,
+            provider=provider,
+            config_dict=config_dict,
+        )
 
         if payload.is_default:
             await self.config_repo.clear_default(payload.service_code)
@@ -203,7 +258,6 @@ class ServiceConfigService(IServiceConfigService):
             cfg.default_thinking = _normalize_optional_text(data["default_thinking"])
         if "config" in data:
             new_cfg = dict(data["config"] or {})
-            await self._validate_config_refs(new_cfg)
             cfg.config = new_cfg
         if "is_active" in data:
             if data["is_active"] is None:
@@ -223,12 +277,19 @@ class ServiceConfigService(IServiceConfigService):
                 await self.config_repo.clear_default(cfg.service_code, exclude_id=cfg.id)
             cfg.is_default = want_default
 
+        effective_provider = await self._ensure_provider_exists(cfg.provider_id)
+        await self._validate_pipeline_and_provider(
+            service_code=cfg.service_code,
+            pipeline_type=cfg.pipeline_type,
+            provider=effective_provider,
+            config_dict=dict(cfg.config or {}),
+        )
+
         await self.session.flush()
         await self.session.refresh(cfg)
         await self.session.commit()
 
-        provider = await self.provider_repo.get_by_id(cfg.provider_id)
-        return ServiceConfigResponse.from_model(cfg, provider)
+        return ServiceConfigResponse.from_model(cfg, effective_provider)
 
     async def delete_config(self, config_id: UUID) -> None:
         cfg = await self.config_repo.get_by_id(config_id)
@@ -292,15 +353,21 @@ class ServiceConfigService(IServiceConfigService):
             cfg.default_thinking = _normalize_optional_text(data["default_thinking"])
         if "config" in data and data["config"] is not None:
             merged = _merge_config_dict(cfg.config, data["config"])
-            await self._validate_config_refs(merged)
             cfg.config = merged
+
+        effective_provider = await self._ensure_provider_exists(cfg.provider_id)
+        await self._validate_pipeline_and_provider(
+            service_code=cfg.service_code,
+            pipeline_type=cfg.pipeline_type,
+            provider=effective_provider,
+            config_dict=dict(cfg.config or {}),
+        )
 
         await self.session.flush()
         await self.session.refresh(cfg)
         await self.session.commit()
 
-        provider = await self.provider_repo.get_by_id(cfg.provider_id)
-        return ServiceConfigResponse.from_model(cfg, provider)
+        return ServiceConfigResponse.from_model(cfg, effective_provider)
 
     @staticmethod
     def _is_provider_ready(provider: Provider | None) -> bool:
